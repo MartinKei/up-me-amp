@@ -112,7 +112,7 @@ pub fn run() {
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title("up-me-amp")
                     .inner_size(720.0, 480.0)
-                    .background_color(Color(24, 26, 31, 255))
+                    .background_color(Color(31, 34, 39, 255))
                     .visible(!background)
                     .build()?;
             let ns_window = window.ns_window()?.cast::<NSWindow>();

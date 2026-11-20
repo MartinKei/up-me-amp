@@ -16,7 +16,9 @@ pub const TIMEOUT: Duration = Duration::from_secs(30);
 #[serde(rename_all = "camelCase")]
 pub struct ListItem {
     pub id: String,
-    pub title: String,
+    /// Amp lists a fresh thread with `"title": null` (or no title) until it generates one.
+    /// A wrong type is still an error.
+    pub title: Option<String>,
     pub updated: String,
     pub tree: Option<String>,
     pub message_count: i64,
@@ -28,6 +30,7 @@ pub struct Details {
     pub waiting_on_input: bool,
     pub status_text: Option<String>,
     pub parent_id: Option<String>,
+    pub creator_user_id: Option<String>,
 }
 
 /// The known fields of `amp threads export`. All other fields are ignored.
@@ -35,6 +38,9 @@ pub struct Details {
 struct Export {
     meta: Option<ExportMeta>,
     messages: Option<Vec<ExportMessage>>,
+    /// The Amp user who created the thread (the owner for the Mine/All filter).
+    #[serde(rename = "creatorUserID")]
+    creator_user_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -122,6 +128,7 @@ pub fn parse_details(raw: &[u8]) -> Result<Details> {
             .unwrap_or(false),
         status_text: status.and_then(|s| s.text),
         parent_id,
+        creator_user_id: e.creator_user_id,
     })
 }
 
@@ -310,7 +317,8 @@ mod tests {
     fn export_valid_shapes() {
         let full = br#"{"meta":{"lastKnownAgentState":{"state":"idle"},
             "statusMessage":{"text":"t","waitingOnInput":true},"other":1},
-            "messages":[{"meta":{"fromExecutorThreadID":"T-p"}},{"meta":null}],"x":[]}"#;
+            "messages":[{"meta":{"fromExecutorThreadID":"T-p"}},{"meta":null}],"x":[],
+            "creatorUserID":"user_1"}"#;
         assert_eq!(
             parse_details(full).unwrap(),
             Details {
@@ -318,6 +326,7 @@ mod tests {
                 waiting_on_input: true,
                 status_text: Some("t".into()),
                 parent_id: Some("T-p".into()),
+                creator_user_id: Some("user_1".into()),
             }
         );
         assert_eq!(parse_details(b"{}").unwrap(), Details::default());
@@ -344,6 +353,8 @@ mod tests {
             br#"{"messages":[1]}"#,
             br#"{"messages":[{"meta":["T-p"]}]}"#,
             br#"{"messages":[{"meta":{"fromExecutorThreadID":7}}]}"#,
+            br#"{"creatorUserID":42}"#,
+            br#"{"creatorUserID":["user_1"]}"#,
         ];
         for raw in bad {
             assert!(

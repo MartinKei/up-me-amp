@@ -21,6 +21,7 @@ pub struct Env {
     pub amp: PathBuf,
     pub open: PathBuf,
     pub db: PathBuf,
+    pub herdr: PathBuf,
 }
 
 fn script(path: &Path, body: &str) {
@@ -58,8 +59,41 @@ if [ -f "$d/$key.then" ]; then sh "$d/$key.then"; fi
                 "d='{d}'\n( IFS=$(printf '\\037'); printf '%s\\n' \"$*\" ) >> \"$d/open-calls.log\"\n"
             ),
         );
+        let herdr = dir.path().join("herdr");
+        // Fake herdr: argv log (unit-separated), fixtures by subcommand. `worktree create`
+        // registers the new worktree (open in a new workspace) in worktrees.json, like herdr;
+        // it can be slowed (create.sleep) so that concurrent requests overlap.
+        script(
+            &herdr,
+            &format!(
+                r#"d='{d}'
+( IFS=$(printf '\037'); printf '%s\n' "$*" ) >> "$d/herdr-argv.log"
+if [ "$1" = --session ]; then shift 2; fi
+case "$1 $2" in
+  "status server") [ -f "$d/status.code" ] && exit "$(cat "$d/status.code")"; cat "$d/status.json" ;;
+  "worktree list") [ -f "$d/worktrees.code" ] && {{ echo '{{"error":{{"code":"x","message":"fake list failure"}}}}'; exit "$(cat "$d/worktrees.code")"; }}; cat "$d/worktrees.json" ;;
+  "worktree open") echo '{{"result":{{"type":"worktree_opened"}}}}' ;;
+  "workspace focus") echo '{{"result":{{"type":"ok"}}}}' ;;
+  "worktree create")
+    [ -f "$d/create.sleep" ] && sleep "$(cat "$d/create.sleep")"
+    path=""; prev=""; for a in "$@"; do [ "$prev" = --path ] && path="$a"; prev="$a"; done
+    n=$(( $(cat "$d/created" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$d/created"
+    mkdir -p "$path"
+    node -e 'const fs=require("fs");const f=process.argv[1];const j=JSON.parse(fs.readFileSync(f,"utf8"));j.result.worktrees.push({{path:process.argv[2],branch:"new",is_prunable:false,open_workspace_id:process.argv[3]}});fs.writeFileSync(f,JSON.stringify(j))' "$d/worktrees.json" "$path" "wnew$n"
+    echo '{{"result":{{"type":"worktree_created","workspace":{{"workspace_id":"wnew'"$n"'"}}}}}}' ;;
+  *) echo "fake herdr: unexpected $*" >&2; exit 3 ;;
+esac
+"#
+            ),
+        );
         let db = dir.path().join("cache.db");
-        Self { dir, amp, open, db }
+        Self {
+            dir,
+            amp,
+            open,
+            db,
+            herdr,
+        }
     }
 
     pub fn config(&self) -> Config {
@@ -72,7 +106,27 @@ if [ -f "$d/$key.then" ]; then sh "$d/$key.then"; fi
             },
             open_bin: self.open.clone(),
             turn_timeout: Duration::from_secs(5),
+            herdr_bin: Some(self.herdr.clone()),
+            git_bin: "/usr/bin/git".into(),
+            herdr_session: None,
+            terminal_app: "Terminal".into(),
         }
+    }
+
+    pub fn herdr_argv(&self) -> Vec<Vec<String>> {
+        fs::read_to_string(self.dir.path().join("herdr-argv.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.split('\u{1f}').map(String::from).collect())
+            .collect()
+    }
+
+    pub fn herdr_fixture(&self, name: &str, body: &str) {
+        fs::write(self.dir.path().join(name), body).unwrap();
+    }
+
+    pub fn herdr_remove(&self, name: &str) {
+        let _ = fs::remove_file(self.dir.path().join(name));
     }
 
     fn list_key(include_archived: bool) -> String {
@@ -92,6 +146,20 @@ if [ -f "$d/$key.then" ]; then sh "$d/$key.then"; fi
                 .join(format!("{}.out{suffix}", Self::list_key(inc)));
             fs::write(path, serde_json::to_vec(items).unwrap()).unwrap();
         }
+    }
+
+    /// An export with a creator (`creatorUserID`), as `amp threads export` prints it.
+    pub fn write_export_by(&self, id: &str, state: &str, parent: Option<&str>, creator: Value) {
+        let body = json!({
+            "creatorUserID": creator,
+            "meta": { "lastKnownAgentState": { "state": state } },
+            "messages": [ { "meta": { "fromExecutorThreadID": parent } } ]
+        });
+        fs::write(
+            self.dir.path().join(format!("threads_export_{id}_.out")),
+            body.to_string(),
+        )
+        .unwrap();
     }
 
     pub fn write_export(&self, id: &str, state: &str, parent: Option<&str>) {
@@ -127,7 +195,11 @@ if [ -f "$d/$key.then" ]; then sh "$d/$key.then"; fi
     }
 
     pub fn set_out(&self, args: &[&str], body: &str) {
-        fs::write(self.dir.path().join(format!("{}.out", Self::key(args))), body).unwrap();
+        fs::write(
+            self.dir.path().join(format!("{}.out", Self::key(args))),
+            body,
+        )
+        .unwrap();
     }
 
     pub fn set_code(&self, args: &[&str], code: Option<i32>) {
@@ -141,7 +213,11 @@ if [ -f "$d/$key.then" ]; then sh "$d/$key.then"; fi
     }
 
     pub fn set_sleep(&self, args: &[&str], secs: u32) {
-        fs::write(self.dir.path().join(format!("{}.sleep", Self::key(args))), secs.to_string()).unwrap();
+        fs::write(
+            self.dir.path().join(format!("{}.sleep", Self::key(args))),
+            secs.to_string(),
+        )
+        .unwrap();
     }
 
     /// Full argv of every `amp` call, in call order.

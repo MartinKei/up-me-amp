@@ -8,6 +8,10 @@ uma="$PWD/target/debug/uma"
 scratch=$(mktemp -d)
 work="$scratch/fixture & <test>"
 mkdir "$work"
+# A LaunchAgent cannot run a binary inside ~/Documents (macOS privacy protection: the
+# agent starts but never syncs). Run a copy from the scratch folder instead.
+cp "$uma" "$work/uma"
+uma="$work/uma"
 domain="gui/$(id -u)"
 label="dev.up-me-amp.test.$(uuidgen)"
 service="$domain/$label"

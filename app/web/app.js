@@ -1,13 +1,28 @@
 // Thread views (tree and archive) and phase 3 actions. Loads after the static shell.
 // All thread data goes into the DOM through textContent only.
-import { archivedThreads, buildTree, filterTree, matches, relativeTime } from "./model.mjs";
+import { archivedThreads, buildTree, canSpawn, filterTree, forkMessage, matches, ownedThreads, relativeTime, spawnMessage, terminalMessage } from "./model.mjs";
 import { createGraphController } from "./graph-controller.mjs";
 
 const tauri = window.__TAURI__;
 const invoke = tauri.core.invoke;
 const $ = (id) => document.getElementById(id);
 
-const state = { view: "tree", snapshot: null, selected: null, query: "", busy: false };
+function savedOwner() {
+  try {
+    return localStorage.getItem("uma-owner") === "mine" ? "mine" : "all";
+  } catch {
+    return "all";
+  }
+}
+
+const state = { view: "tree", snapshot: null, selected: null, query: "", busy: false, syncing: false, owner: savedOwner() };
+
+/** The snapshot after the global Mine/All filter: tree, archive, and graph all use it. */
+function visibleSnapshot() {
+  const snap = state.snapshot;
+  if (!snap) return snap;
+  return { ...snap, threads: ownedThreads(snap.threads, state.owner, snap.me ?? null) };
+}
 
 // Graph tab: its renderer module (and the graph libraries it loads) is imported only
 // on the first open of the tab.
@@ -15,7 +30,7 @@ const graph = createGraphController({
   load: () => import("./graph.mjs"),
   host: () => $("graph"),
   view: () => state.view,
-  snapshot: () => state.snapshot,
+  snapshot: () => visibleSnapshot(),
   onSelect: (id) => select(id),
   onError: (e) => setStatus(`Graph: ${e?.message ?? e}`, true),
 });
@@ -34,7 +49,7 @@ function setStatus(text, isError = false) {
 }
 
 function selectedThread() {
-  return state.snapshot?.threads.find((t) => t.id === state.selected) ?? null;
+  return visibleSnapshot()?.threads.find((t) => t.id === state.selected) ?? null;
 }
 
 function row(thread, depth) {
@@ -57,7 +72,7 @@ function row(thread, depth) {
 function renderList() {
   const list = $("list");
   list.replaceChildren();
-  const snap = state.snapshot;
+  const snap = visibleSnapshot();
   if (!snap) return;
   if (snap.error) {
     list.append(el("p", "empty", "No thread data yet. Press Sync, or run `uma sync`."));
@@ -91,6 +106,10 @@ function renderDetail() {
   const archive = $("action-archive");
   archive.textContent = t.archived ? "Unarchive" : "Archive";
   for (const b of document.querySelectorAll("#detail button")) b.disabled = state.busy;
+  const hasTask = Boolean($("task").value.trim());
+  $("action-fork").disabled = state.busy || t.archived || !hasTask;
+  $("action-spawn").disabled = state.busy || !canSpawn(t) || !hasTask;
+  $("action-spawn").title = canSpawn(t) ? "" : "Spawn needs an idle thread";
 }
 
 function render() {
@@ -101,9 +120,14 @@ function render() {
   $("list").hidden = showGraph;
   $("graph").hidden = !showGraph;
   graph.render();
+  for (const b of document.querySelectorAll("[data-owner]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.owner === state.owner));
+  }
   renderList();
   renderDetail();
-  $("sync").disabled = Boolean(state.snapshot?.syncing);
+  const syncing = state.syncing || Boolean(state.snapshot?.syncing);
+  $("sync").disabled = syncing;
+  $("sync-indicator").hidden = !syncing;
 }
 
 function select(id) {
@@ -115,7 +139,9 @@ async function refresh() {
   try {
     state.snapshot = await invoke("snapshot");
     if (state.selected && !selectedThread()) state.selected = null;
-    if (state.snapshot.syncing) setStatus("Syncing…");
+    if (state.owner === "mine" && !state.snapshot.error && !state.snapshot.me) {
+      setStatus("Mine needs the current Amp user, which is unknown; showing nothing", true);
+    }
     render();
   } catch (e) {
     setStatus(String(e), true);
@@ -139,10 +165,59 @@ async function act(label, command, args) {
 
 const openInAmp = (id) => act("Open in Amp", "open_in_amp", { id });
 
+/** Same pattern as Open in Amp; the status line explains the route in words. */
+async function openTerminal(id) {
+  state.busy = true;
+  render();
+  setStatus("Open terminal…");
+  try {
+    setStatus(terminalMessage(await invoke("open_terminal", { id })));
+  } catch (e) {
+    setStatus(`Open terminal: ${e}`, true);
+  } finally {
+    state.busy = false;
+    await refresh();
+  }
+}
+
+/** Fork and Spawn return a result object; the status line shows it in words. */
+async function runTask(label, command, describe) {
+  const t = selectedThread();
+  const task = $("task").value.trim();
+  if (!t || !task) return;
+  state.busy = true;
+  render();
+  setStatus(`${label}: running (this can take some minutes)…`);
+  try {
+    const result = await invoke(command, { id: t.id, task });
+    const text = describe(result);
+    const partial = result.first_turn_ok === false || result.link_recorded === false || result.children?.length === 0;
+    setStatus(text, partial);
+    if (!partial) $("task").value = "";
+  } catch (e) {
+    setStatus(`${label}: ${e}`, true);
+  } finally {
+    state.busy = false;
+    await refresh();
+  }
+}
+
 function wire() {
   for (const tab of document.querySelectorAll("[data-view]")) {
     tab.addEventListener("click", () => {
       state.view = tab.dataset.view;
+      state.selected = null;
+      render();
+    });
+  }
+  for (const b of document.querySelectorAll("[data-owner]")) {
+    b.addEventListener("click", () => {
+      state.owner = b.dataset.owner;
+      try {
+        localStorage.setItem("uma-owner", state.owner);
+      } catch {
+        // per-viewer convenience only
+      }
       state.selected = null;
       render();
     });
@@ -153,10 +228,14 @@ function wire() {
   });
   $("sync").addEventListener("click", () => invoke("sync_now"));
   $("action-open").addEventListener("click", () => state.selected && openInAmp(state.selected));
+  $("action-terminal").addEventListener("click", () => state.selected && openTerminal(state.selected));
   $("action-archive").addEventListener("click", () => {
     const t = selectedThread();
     if (t) act(t.archived ? "Unarchive" : "Archive", "set_archived", { id: t.id, archived: !t.archived });
   });
+  $("task").addEventListener("input", renderDetail);
+  $("action-fork").addEventListener("click", () => runTask("Fork", "fork", forkMessage));
+  $("action-spawn").addEventListener("click", () => runTask("Spawn", "spawn_from", spawnMessage));
   document.addEventListener("keydown", (e) => {
     if (e.key === "/" && document.activeElement !== $("search")) {
       e.preventDefault();
@@ -164,15 +243,16 @@ function wire() {
     } else if (e.key === "Escape") {
       state.selected = null;
       render();
-    } else if (e.key === "Enter" && state.selected && document.activeElement?.id !== "search") {
+    } else if (e.key === "Enter" && state.selected && !["search", "task"].includes(document.activeElement?.id)) {
       openInAmp(state.selected);
     }
   });
   tauri.event.listen("sync-started", () => {
-    setStatus("Syncing…");
-    $("sync").disabled = true;
+    state.syncing = true;
+    render();
   });
   tauri.event.listen("sync-finished", (event) => {
+    state.syncing = false;
     setStatus(event.payload.message, !event.payload.ok);
     refresh();
   });

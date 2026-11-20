@@ -122,7 +122,12 @@ fn archive_and_unarchive_refresh_the_snapshot() {
     let mutations: Vec<String> = env
         .amp_calls()
         .into_iter()
-        .filter(|c| !c.starts_with("threads_list_") && !c.starts_with("threads_export_"))
+        // Reads: list, export, and the read-only current-user lookup.
+        .filter(|c| {
+            !c.starts_with("threads_list_")
+                && !c.starts_with("threads_export_")
+                && !c.starts_with("account_list_")
+        })
         .collect();
     assert_eq!(
         mutations,

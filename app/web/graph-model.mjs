@@ -19,10 +19,11 @@ export function graphModel(threads, links) {
   for (const t of active) add(t.parent_id, t.id, "amp");
   for (const l of links) add(l.from_id, l.to_id, "local");
   const edgeList = [...edges.values()];
-  const pos = layout(active.map((t) => t.id), edgeList);
+  const pos = layout(active, edgeList);
   const nodes = active.map((t) => ({
     id: t.id,
-    label: t.title || t.id,
+    label: shortLabel(t.title || t.id),
+    fullLabel: t.title || t.id,
     state: t.agent_state ?? "unknown",
     waiting: Boolean(t.waiting_on_input),
     ...pos.get(t.id),
@@ -30,11 +31,27 @@ export function graphModel(threads, links) {
   return { nodes, edges: edgeList };
 }
 
+const LABEL_MAX = 32;
+
+/** A graph label of at most 32 characters; the full title shows on hover and selection. */
+export function shortLabel(title, max = LABEL_MAX) {
+  return title.length <= max ? title : `${title.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** Newest first; equal times by ID, so the order never depends on the input order. */
+const newestFirst = (a, b) =>
+  (b.updated_at ?? "").localeCompare(a.updated_at ?? "") || a.id.localeCompare(b.id);
+
 /**
- * Layered layout: x = depth along the links (roots at 0), y = position in the layer.
- * A node in a cycle without a root gets depth 0. Nodes without links share layer 0.
+ * One row per thread: the newest `updated_at` at the top (Sigma's y axis points up), the
+ * oldest at the bottom, equal times by ID. So no two labels share a row.
+ * x = depth along the links (roots at 0); a node in a rootless cycle gets depth 0.
  */
-function layout(ids, edges) {
+const ROW = 1;
+const COLUMN = 4;
+
+function layout(threads, edges) {
+  const ids = threads.map((t) => t.id);
   const children = new Map(ids.map((id) => [id, []]));
   const indegree = new Map(ids.map((id) => [id, 0]));
   for (const e of edges) {
@@ -48,15 +65,10 @@ function layout(ids, edges) {
     depth.set(id, d);
     for (const c of children.get(id)) visit(c, d + 1);
   };
-  for (const id of ids) if (indegree.get(id) === 0) visit(id, 0);
-  for (const id of ids) if (!depth.has(id)) visit(id, 0);
-  const layers = new Map();
+  const ordered = [...threads].sort(newestFirst).map((t) => t.id);
+  for (const id of ordered) if (indegree.get(id) === 0) visit(id, 0);
+  for (const id of ordered) if (!depth.has(id)) visit(id, 0);
   const pos = new Map();
-  for (const id of ids) {
-    const d = depth.get(id);
-    const row = layers.get(d) ?? 0;
-    layers.set(d, row + 1);
-    pos.set(id, { x: d * 10, y: -row * 3 });
-  }
+  ordered.forEach((id, rank) => pos.set(id, { x: depth.get(id) * COLUMN, y: -rank * ROW }));
   return pos;
 }

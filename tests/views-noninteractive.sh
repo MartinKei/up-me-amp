@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# App checks (phase 3 views and actions, phase 4 graph) without GUI, without global
-# input, and without real Amp threads (fake amp, fake open, temp SQLite databases).
+# App checks (phase 3 views and actions, phase 4 graph, Fork, Spawn) without GUI,
+# without global input, and without real Amp threads (fake amp, fake open, temp SQLite
+# databases). The live Fork/Spawn test is ignored here; see app/tests/fork_spawn_live.rs.
 # Usage: bash tests/views-noninteractive.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,7 +9,7 @@ cargo fmt -p up-me-amp -- --check
 cargo clippy --locked -p up-me-amp --all-targets -- -D warnings
 cargo clippy --locked -p up-me-amp --all-targets --features test-seam -- -D warnings
 cargo test --locked -p up-me-amp
-node --test app/web-tests/model.test.mjs app/web-tests/graph-model.test.mjs app/web-tests/graph-lazy.test.mjs app/web-tests/graph-controller.test.mjs
+node --test app/web-tests/model.test.mjs app/web-tests/actions.test.mjs app/web-tests/graph-model.test.mjs app/web-tests/graph-lazy.test.mjs app/web-tests/graph-controller.test.mjs app/web-tests/ui-followup.test.mjs app/web-tests/terminal.test.mjs
 for f in app.js model.mjs graph.mjs graph-model.mjs graph-controller.mjs; do node --check "app/web/$f"; done
 cargo build --locked --release -p up-me-amp
 # A normal release binary must not contain the test seam.

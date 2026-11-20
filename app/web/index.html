@@ -16,7 +16,12 @@
         <button type="button" role="tab" data-view="archive" aria-selected="false">Archive</button>
       </nav>
       <input id="search" type="search" placeholder="Filter  /" aria-label="Filter threads" autocomplete="off">
+      <div role="group" aria-label="Owner">
+        <button type="button" data-owner="mine" aria-pressed="false">Mine</button>
+        <button type="button" data-owner="all" aria-pressed="true">All</button>
+      </div>
       <button id="sync" type="button">Sync</button>
+      <span id="sync-indicator" role="status" hidden><span class="sync-icon" aria-hidden="true">⟳</span><span class="sync-dots" aria-hidden="true"><span class="sync-dot">.</span><span class="sync-dot">.</span><span class="sync-dot">.</span></span><span class="sr-only">Syncing</span></span>
     </header>
     <main id="list" aria-label="Threads"></main>
     <section id="graph" hidden></section>
@@ -26,7 +31,11 @@
         <span id="detail-meta"></span>
       </div>
       <button id="action-open" type="button">Open in Amp</button>
+      <button id="action-terminal" type="button">Open terminal</button>
       <button id="action-archive" type="button">Archive</button>
+      <input id="task" type="text" placeholder="Task for Fork or Spawn" aria-label="Task for Fork or Spawn" autocomplete="off">
+      <button id="action-fork" type="button">Fork</button>
+      <button id="action-spawn" type="button">Spawn</button>
     </section>
     <footer id="status" role="status" aria-live="polite"></footer>
   </body>

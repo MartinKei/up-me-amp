@@ -321,3 +321,33 @@ fn wrong_shaped_export_rolls_back_the_whole_pass() {
     assert!(sync(&mut conn, &fake.amp()).is_err());
     assert_eq!(db_dump(&path), before);
 }
+
+#[test]
+fn a_null_or_missing_title_syncs_and_a_wrong_title_type_is_rejected() {
+    // Amp lists a fresh thread with "title": null until it generates a title.
+    let (fake, _tmp, path) = setup();
+    let null_title = serde_json::json!({ "id": "T-n", "title": null, "updated": T1, "tree": null, "messageCount": 1 });
+    let no_title =
+        serde_json::json!({ "id": "T-m", "updated": T1, "tree": null, "messageCount": 1 });
+    fake.set_lists(
+        &[null_title.clone(), no_title.clone()],
+        &[null_title, no_title],
+    );
+    fake.set_export("T-n", "idle", false, None);
+    fake.set_export("T-m", "idle", false, None);
+    let mut conn = db::open_writable(&path).unwrap();
+    sync(&mut conn, &fake.amp()).expect("a null or missing title must not fail the pass");
+    assert_eq!(db::get(&conn, "T-n").unwrap().unwrap().title, "");
+    assert_eq!(db::get(&conn, "T-m").unwrap().unwrap().title, "");
+
+    // A malformed type stays an error, and the pass writes nothing.
+    let (fake, _tmp, path) = setup();
+    let bad = serde_json::json!({ "id": "T-b", "title": 42, "updated": T1, "tree": null, "messageCount": 1 });
+    let bad = [bad];
+    fake.set_lists(&bad, &bad);
+    fake.set_export("T-b", "idle", false, None);
+    let mut conn = db::open_writable(&path).unwrap();
+    let err = format!("{:#}", sync(&mut conn, &fake.amp()).unwrap_err());
+    assert!(err.contains("invalid type"), "{err}");
+    assert_eq!(db_dump(&path), (vec![], 0));
+}

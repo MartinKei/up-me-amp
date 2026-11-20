@@ -252,10 +252,14 @@ Run `bash tests/launchd-smoke.sh` from a macOS GUI session to test the lifecycle
 
 | Phase | Content | Status |
 |---|---|---|
-| 1 | Cargo workspace, SQLite schema, polling sync through the `amp` CLI, `uma ls`, `uma get`, `uma sync --watch`, tests with a fake `amp` | Accepted. The build, Clippy, format check, and all 22 tests pass. Not committed. |
-| 2 | Amp data source, hooks, launchd agent | CLI fallback, hooks, and the LaunchAgent verified. REST and SSE require approved access. |
-| 3 | Tauri 2 app: menu bar, tree view, archive view, thread actions | Not started |
-| 4 | Graph view, Fork, Spawn from thread, herdr open script | Not started |
+| 1 | Cargo workspace, SQLite schema, polling sync through the `amp` CLI, `uma ls`, `uma get`, `uma sync --watch` | Accepted |
+| 2 | CLI data source, hooks, launchd agent (REST and SSE need access that is not generally available) | Accepted |
+| 3 | Tauri 2 app: native shell, menu bar, tree, archive, Open in Amp | Accepted |
+| 4 | Graph, Fork, Spawn from thread (live-verified on the operator's runner), Mine/All, Open terminal with herdr worktrees | Accepted |
+| Final | End-to-end acceptance gate `bash tests/acceptance.sh` | See [README.md](README.md) |
+
+The executor picker and the executor badges are not shipped; see [README.md](README.md).
+Install, use, current limitations, and the exact test commands are in [README.md](README.md).
 
 ## 12. Open questions
 

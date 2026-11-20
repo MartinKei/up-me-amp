@@ -70,3 +70,54 @@ export function relativeTime(iso, now = Date.now()) {
   if (s < 86400) return `${Math.floor(s / 3600)} h`;
   return `${Math.floor(s / 86400)} d`;
 }
+
+/** Spawn from thread is possible only for an active thread that is idle (cache state;
+ * the command checks the state again from Amp). */
+export function canSpawn(thread) {
+  return Boolean(thread) && !thread.archived && thread.agent_state === "idle";
+}
+
+export function forkMessage(r) {
+  const where = r.reused ? `Retried in ${r.child_id}` : `Forked to ${r.child_id}`;
+  const problems = [];
+  if (!r.link_recorded) problems.push(`the fork link was not recorded: ${r.link_error ?? "unknown error"}`);
+  if (!r.first_turn_ok) problems.push(`the first turn failed: ${r.first_turn_error ?? "unknown error"}`);
+  if (!problems.length) return `${where}; first turn done`;
+  return `${where}, but ${problems.join("; ")}. Fork again with the same task to retry in ${r.child_id}.`;
+}
+
+export function spawnMessage(r) {
+  const turn = r.first_turn_ok === false ? ` (the parent turn failed: ${r.first_turn_error ?? "unknown error"})` : "";
+  if (!r.children.length) return `The parent ran, but Amp recorded no new child thread${turn}`;
+  const noun = r.children.length === 1 ? "child" : "children";
+  return `Amp recorded ${noun} ${r.children.join(", ")}${turn}`;
+}
+
+/**
+ * Global Mine/All filter. "mine" keeps the threads whose Amp creator (creatorUserID from
+ * `amp threads export`) is the current Amp user (`amp account list`). An unknown current
+ * user keeps nothing: never a guess.
+ */
+export function ownedThreads(threads, owner, me) {
+  if (owner !== "mine") return threads;
+  return me ? threads.filter((t) => t.creator_user_id === me) : [];
+}
+
+/** Status text for the "Open terminal" result. */
+export function terminalMessage(r) {
+  switch (r.route) {
+    case "terminal":
+      return "Opened the folder in the terminal";
+    case "focus":
+      return `Focused the herdr workspace ${r.workspace_id}`;
+    case "open_worktree":
+      return `Opened the worktree ${r.path} in herdr`;
+    case "create_worktree":
+      return (
+        `Created the worktree ${r.path} with committed files only (uncommitted changes are not copied). ` +
+        "herdr can also open the parent repository workspace."
+      );
+    default:
+      return "Opened";
+  }
+}

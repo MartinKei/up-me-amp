@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS threads (
   parent_id        TEXT,
   message_count    INTEGER NOT NULL DEFAULT 0,
   updated_at       TEXT NOT NULL,
-  synced_at        TEXT NOT NULL
+  synced_at        TEXT NOT NULL,
+  creator_user_id  TEXT,
+  creator_checked  INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS links (
   from_id    TEXT NOT NULL,
@@ -48,6 +50,12 @@ pub struct Thread {
     pub parent_id: Option<String>,
     pub message_count: i64,
     pub updated_at: String,
+    /// The Amp user who created the thread (`creatorUserID` from the export).
+    pub creator_user_id: Option<String>,
+    /// False only for a row from a cache before the creator column: its creator was
+    /// never read. Internal to the sync, not shown to readers.
+    #[serde(skip)]
+    pub creator_checked: bool,
 }
 
 /// `UMA_DB` overrides the default path.
@@ -70,7 +78,33 @@ pub fn open_writable(path: &Path) -> Result<Connection> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     conn.execute_batch(SCHEMA)?;
+    migrate(&conn)?;
     Ok(conn)
+}
+
+/// Adds columns that a cache from an earlier version does not have yet. Old rows get
+/// `creator_checked = 0`, so the next sync exports them once to read their creator.
+fn migrate(conn: &Connection) -> Result<()> {
+    for (column, ddl) in [
+        (
+            "creator_user_id",
+            "ALTER TABLE threads ADD COLUMN creator_user_id TEXT",
+        ),
+        (
+            "creator_checked",
+            "ALTER TABLE threads ADD COLUMN creator_checked INTEGER NOT NULL DEFAULT 0",
+        ),
+    ] {
+        let present: bool = conn.query_row(
+            "SELECT count(*) > 0 FROM pragma_table_info('threads') WHERE name = ?1",
+            [column],
+            |r| r.get(0),
+        )?;
+        if !present {
+            conn.execute_batch(ddl)?;
+        }
+    }
+    Ok(())
 }
 
 /// Reader connection for `uma ls` and `uma get`. Never creates a file or the schema.
@@ -98,6 +132,9 @@ fn from_row(r: &Row) -> rusqlite::Result<Thread> {
         parent_id: r.get("parent_id")?,
         message_count: r.get("message_count")?,
         updated_at: r.get("updated_at")?,
+        // A reader can open a cache from an earlier version before the writer migrated it.
+        creator_user_id: r.get("creator_user_id").unwrap_or(None),
+        creator_checked: r.get("creator_checked").unwrap_or(false),
     })
 }
 
@@ -120,14 +157,16 @@ pub fn list(conn: &Connection, archived: Option<bool>, state: Option<&str>) -> R
 pub fn upsert(conn: &Connection, t: &Thread, now: &str) -> Result<()> {
     conn.execute(
         "INSERT INTO threads (id, title, cwd, archived, agent_state, waiting_on_input,
-                              status_text, parent_id, message_count, updated_at, synced_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                              status_text, parent_id, message_count, updated_at, synced_at,
+                              creator_user_id, creator_checked)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1)
          ON CONFLICT (id) DO UPDATE SET
            title = excluded.title, cwd = excluded.cwd, archived = excluded.archived,
            agent_state = excluded.agent_state, waiting_on_input = excluded.waiting_on_input,
            status_text = excluded.status_text, parent_id = excluded.parent_id,
            message_count = excluded.message_count, updated_at = excluded.updated_at,
-           synced_at = excluded.synced_at",
+           synced_at = excluded.synced_at, creator_user_id = excluded.creator_user_id,
+           creator_checked = 1",
         rusqlite::params![
             t.id,
             t.title,
@@ -139,7 +178,8 @@ pub fn upsert(conn: &Connection, t: &Thread, now: &str) -> Result<()> {
             t.parent_id,
             t.message_count,
             t.updated_at,
-            now
+            now,
+            t.creator_user_id
         ],
     )?;
     Ok(())

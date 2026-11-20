@@ -70,10 +70,13 @@ fn run(
         let archived = !active.contains(&item.id);
         let old = db::get(&tx, &item.id)?;
         // `updated` is not a state revision: export every active thread on each pass.
-        // Export an archived thread only on first sight, changed `updated`, or archive transition.
+        // Export an archived thread only on first sight, changed `updated`, archive
+        // transition, or a creator that was never read (a row from an older cache).
         let export = match &old {
             None => true,
-            Some(o) => !archived || o.updated_at != item.updated || !o.archived,
+            Some(o) => {
+                !archived || o.updated_at != item.updated || !o.archived || !o.creator_checked
+            }
         };
         let details = match (&old, export) {
             (_, true) => {
@@ -85,13 +88,15 @@ fn run(
                 waiting_on_input: o.waiting_on_input,
                 status_text: o.status_text.clone(),
                 parent_id: o.parent_id.clone(),
+                creator_user_id: o.creator_user_id.clone(),
             },
             (None, false) => unreachable!(),
         };
         let new = Thread {
             cwd: item.tree.as_deref().and_then(crate::amp::tree_to_cwd),
             id: item.id,
-            title: item.title,
+            // No title yet: store an empty title; the UI shows the thread ID instead.
+            title: item.title.unwrap_or_default(),
             archived,
             agent_state: details.agent_state,
             waiting_on_input: details.waiting_on_input,
@@ -99,6 +104,8 @@ fn run(
             parent_id: details.parent_id,
             message_count: item.message_count,
             updated_at: item.updated,
+            creator_user_id: details.creator_user_id,
+            creator_checked: true,
         };
         if let Some(o) = &old {
             let changes = [
@@ -143,4 +150,24 @@ fn run(
         }
     }
     Ok(report)
+}
+
+/// Records one local link through the sync writer: the same IMMEDIATE transaction
+/// lock as a sync pass, so it never interleaves with one. A repeated link is ignored.
+/// Returns true when the link is new.
+pub fn record_link(
+    conn: &mut Connection,
+    from_id: &str,
+    to_id: &str,
+    kind: &str,
+    source: &str,
+) -> Result<bool> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let inserted = tx.execute(
+        "INSERT OR IGNORE INTO links (from_id, to_id, kind, source, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        rusqlite::params![from_id, to_id, kind, source, now_ms()],
+    )?;
+    tx.commit()?;
+    Ok(inserted == 1)
 }

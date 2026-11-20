@@ -5,8 +5,14 @@ import { graphModel } from "./graph-model.mjs";
 
 const VENDOR = ["./vendor/graphology.umd.min.js", "./vendor/sigma.min.js"];
 const KIND_TEXT = { amp: "Amp parent", local: "local link", both: "Amp parent and local link" };
-const KIND_COLOR = { amp: "#7aa2f7", local: "#e0af68", both: "#bb9af7" };
-const STATE_COLOR = { idle: "#9ece6a", working: "#7aa2f7", running_tools: "#7aa2f7", awaiting_approval: "#e0af68", error: "#f7768e" };
+const KIND_TOKEN = { amp: "link-amp", local: "link-local", both: "link-both" };
+const STATE_TOKEN = { idle: "state-idle", working: "state-busy", running_tools: "state-busy", awaiting_approval: "state-waiting", error: "state-error" };
+
+/** The shared palette: CSS custom properties from shell.css (no own colors here). */
+function palette() {
+  const css = getComputedStyle(document.documentElement);
+  return (name) => css.getPropertyValue(`--${name}`).trim();
+}
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -29,7 +35,11 @@ export function loadLibraries() {
     if (typeof Sigma !== "function" || typeof window.graphology !== "function") {
       throw new Error("graph libraries did not load");
     }
-    libraries = { Sigma, Graph: window.graphology };
+    // Sigma 4 replaces the whole default node style when `styles.nodes` is given, so keep
+    // the defaults (the color, size, and label attribute mapping) at hand to extend them.
+    const defaults = window.Sigma?.DEFAULT_STYLES ?? Sigma.DEFAULT_STYLES;
+    if (!defaults?.nodes) throw new Error("Sigma default styles are missing");
+    libraries = { Sigma, Graph: window.graphology, DEFAULT_STYLES: defaults };
   })().catch((e) => {
     loading = null;
     throw e;
@@ -50,29 +60,56 @@ function text(tag, value) {
  */
 export function mountGraph(host, snapshot, onSelect) {
   if (!libraries) throw new Error("graph libraries are not loaded");
-  const { Sigma, Graph } = libraries;
+  const { Sigma, Graph, DEFAULT_STYLES } = libraries;
   const canvas = document.createElement("div");
   canvas.className = "graph-canvas";
+  const color = palette();
   const legend = document.createElement("p");
   legend.className = "graph-legend";
   legend.setAttribute("aria-hidden", "true");
   for (const [kind, label] of Object.entries(KIND_TEXT)) {
     const item = text("span", label);
-    item.style.setProperty("--kind", KIND_COLOR[kind]);
+    item.style.setProperty("--kind", `var(--${KIND_TOKEN[kind]})`);
     legend.append(item);
   }
   const described = document.createElement("ul");
   described.className = "sr-only";
   described.setAttribute("aria-label", "Graph links");
-  host.replaceChildren(canvas, legend, described);
+  const order = document.createElement("ol");
+  order.className = "sr-only";
+  order.setAttribute("aria-label", "Graph threads, newest first");
+  host.replaceChildren(canvas, legend, order, described);
 
   const graph = new Graph({ type: "directed", multi: false });
-  // Sigma 4 options only (no styles API): node label, x, y, size, and color attributes.
+  // Small nodes with a fixed size on screen (also when zooming); light labels on the
+  // charcoal canvas through Sigma 4 styles.
+  // Sigma 4 options: settings and styles are separate objects.
   const renderer = new Sigma(graph, canvas, {
-    renderEdgeLabels: false,
-    labelRenderedSizeThreshold: 0,
+    settings: {
+      renderEdgeLabels: false,
+      labelRenderedSizeThreshold: 0,
+      itemSizesReference: "screen",
+      zoomToSizeRatioFunction: () => 1,
+      stagePadding: 24,
+    },
+    styles: { nodes: { ...DEFAULT_STYLES.nodes, labelColor: color("text"), labelSize: 12 } },
   });
-  renderer.on("clickNode", ({ node }) => onSelect(node));
+  // Full title on hover and on selection; the short label otherwise.
+  let selected = null;
+  const fullLabel = (node, full) => {
+    if (graph.hasNode(node)) {
+      graph.setNodeAttribute(node, "label", graph.getNodeAttribute(node, full ? "fullLabel" : "shortLabel"));
+    }
+  };
+  renderer.on("enterNode", ({ node }) => fullLabel(node, true));
+  renderer.on("leaveNode", ({ node }) => fullLabel(node, node === selected));
+  renderer.on("clickNode", ({ node }) => {
+    const previous = selected;
+    selected = node;
+    if (previous && previous !== node) fullLabel(previous, false);
+    fullLabel(node, true);
+    onSelect(node);
+  });
 
   let titles = new Map();
   let summary = "";
@@ -81,24 +118,28 @@ export function mountGraph(host, snapshot, onSelect) {
 
   function update(snap) {
     const model = graphModel(snap.threads, snap.links);
-    titles = new Map(model.nodes.map((n) => [n.id, n.label]));
+    titles = new Map(model.nodes.map((n) => [n.id, n.fullLabel]));
     graph.clear();
     for (const n of model.nodes) {
       graph.addNode(n.id, {
         x: n.x,
         y: n.y,
-        size: n.waiting ? 9 : 7,
-        label: n.label,
-        color: STATE_COLOR[n.state] ?? "#9aa0ab",
+        size: n.waiting ? 5 : 4,
+        label: n.id === selected ? n.fullLabel : n.label,
+        shortLabel: n.label,
+        fullLabel: n.fullLabel,
+        color: color(STATE_TOKEN[n.state] ?? "muted"),
       });
     }
     for (const e of model.edges) {
-      graph.addDirectedEdge(e.source, e.target, { color: KIND_COLOR[e.kind], size: 2, kind: e.kind });
+      graph.addDirectedEdge(e.source, e.target, { color: color(KIND_TOKEN[e.kind]), size: 1.5, kind: e.kind });
     }
     summary = `Graph: ${model.nodes.length} threads, ${model.edges.length} links`;
     described.replaceChildren(
       ...model.edges.map((e) => text("li", `${titles.get(e.source)} → ${titles.get(e.target)} (${KIND_TEXT[e.kind]})`)),
     );
+    // The same top-to-bottom order as on screen (Sigma's y axis points up).
+    order.replaceChildren(...[...model.nodes].sort((a, b) => b.y - a.y).map((n) => text("li", `Row: ${n.fullLabel}`)));
     renderer.refresh();
   }
 

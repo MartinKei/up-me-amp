@@ -30,6 +30,11 @@ func attr<T>(_ item: AXUIElement, _ name: String) -> T? {
 let binary = CommandLine.arguments[1]
 let cycles = Int(CommandLine.arguments[2]) ?? 50
 guard AXIsProcessTrusted() else { fail("Grant Accessibility access to the test terminal.") }
+// A locked session exposes no window content to AX: skip instead of a misleading failure.
+if (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true {
+    print("skipped: the macOS session is locked")
+    exit(77)
+}
 
 let app = Process()
 app.executableURL = URL(fileURLWithPath: binary)
