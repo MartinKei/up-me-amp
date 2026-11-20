@@ -71,63 +71,101 @@ The cache is `~/Library/Application Support/up-me-amp/up-me-amp.db`. The environ
 ## Keep the cache current: the sync agent
 
 The app does not sync by itself in the background. It syncs only when you click Sync or after
-an action. The sync agent keeps the cache current all the time. It is a per-user LaunchAgent:
-it runs as you, in your login session, and it does not need `sudo`.
+an action. The sync agent keeps the cache current all the time:
+
+- It is a per-user LaunchAgent. It runs as you, in your login session, and it does not need
+  `sudo`.
+- It starts at once when you load it, and again at each login, also after a restart of the
+  Mac. If it stops, launchd starts it again.
+- It does not need the desktop app. The CLI and the app read the same cache.
 
 The agent runs `uma sync --watch --interval 60`: one sync, then a pause of 60 seconds, then the
 next sync. One sync takes some seconds (about 14 seconds for 17 active threads).
 
+### Optional: delta sync
+
+Delta sync makes most syncs cheaper. Use it only with `--watch`:
+
+```sh
+uma sync --watch --delta --interval 60 --reconcile-interval 300
+```
+
+- Each sync still reads both thread lists. So it finds new threads, changed titles and update
+  times, and archive changes as before.
+- Between two full syncs, a sync exports only new threads, threads with changed list data,
+  archive changes, and the threads that `amp top --stream-jsonl` names as changed. The stream
+  is only a hint: the stored data comes from the lists and the exports, as in the plain mode.
+- A full sync exports all active threads: the first sync, the first sync after each
+  `--reconcile-interval` seconds (default 300), and each sync while the stream does not work.
+  Without a working stream, delta sync works like the plain mode.
+- Limits: a short state change (working, waiting for approval, waiting for input) or a short
+  archive and unarchive between two observations can be missed. A state change without a
+  stream hint shows only after the next full sync. Hooks run only for the changes that a sync
+  sees, so hooks are not an event log.
+- The desktop app and the agent from `uma launchd plist` do not use `--delta`: they keep the
+  plain mode. To use delta sync, run the command yourself.
+
 ### Install the agent
 
-1. Find the full path of the `amp` CLI. A LaunchAgent does not use your shell `PATH`, so the
-   agent needs the full path:
-   ```sh
-   command -v amp
-   ```
-   The path must not be inside `~/Documents`. If you later move or reinstall `amp`, do the
-   steps again.
-2. Create the folders for LaunchAgents and logs:
-   ```sh
-   mkdir -p ~/Library/LaunchAgents ~/Library/Logs
-   ```
-3. Write the agent file. Use the installed `uma`: the file starts the `uma` that wrote it.
-   `--amp-bin` and `--log` are necessary; `--interval` (seconds, default 60) and `--label`
-   (default `dev.up-me-amp.sync`) are optional:
-   ```sh
-   ~/.local/bin/uma launchd plist --amp-bin "$(command -v amp)" --log "$HOME/Library/Logs/up-me-amp-sync.log" --interval 60 > ~/Library/LaunchAgents/dev.up-me-amp.sync.plist
-   ```
-4. Do a check of the file:
-   ```sh
-   plutil -lint ~/Library/LaunchAgents/dev.up-me-amp.sync.plist
-   ```
-5. Load and start the agent:
-   ```sh
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.up-me-amp.sync.plist
-   ```
+Before you start: install `uma` (see [Build and install](#build-and-install)), and log in to
+Amp with the `amp` CLI (`amp login`). Copy this snippet into Terminal. It stops at the
+first step that fails.
 
-The agent starts at once and again at each login. If it stops, launchd starts it again.
+```sh
+(
+  set -eu
+  uma="$HOME/.local/bin/uma"
+  plist="$HOME/Library/LaunchAgents/dev.up-me-amp.sync.plist"
+  [ -x "$uma" ] || { echo "Install uma first: see Build and install." >&2; exit 1; }
+  amp_bin=$(command -v amp) || { echo "The amp CLI is not in your PATH." >&2; exit 1; }
+  case "$amp_bin" in "$HOME/Documents"/*) echo "Install amp outside ~/Documents." >&2; exit 1 ;; esac
+  "$amp_bin" threads list --json --limit 1 >/dev/null
+  if [ -e "$plist" ] || [ -L "$plist" ]; then
+    echo "The agent file exists: see Restart, change, or remove the agent." >&2
+    exit 1
+  fi
+  mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+  "$uma" launchd plist --amp-bin "$amp_bin" --log "$HOME/Library/Logs/up-me-amp-sync.log" --interval 60 > "$plist"
+  plutil -lint "$plist"
+  launchctl bootstrap "gui/$(id -u)" "$plist"
+  echo "The sync agent runs now and at each login."
+)
+```
+
+The agent file uses the full paths of `uma` and `amp`. A LaunchAgent does not use your
+shell `PATH`. If `bootstrap` fails, check the error and the agent file before you try again.
+
+`uma launchd plist` needs `--amp-bin` and `--log`. `--interval` (seconds, default 60) and
+`--label` (default `dev.up-me-amp.sync`) are optional. If you move or reinstall `amp`, write
+the agent file again (see below).
 
 ### Make sure that the agent works
 
-- The agent is loaded and has a process ID:
-  ```sh
-  launchctl print gui/$(id -u)/dev.up-me-amp.sync | grep -E 'state|pid'
-  ```
-- The agent syncs: the log gets one line for each sync. Wait one interval and some
-  seconds, then read the last lines:
-  ```sh
-  tail -n 20 ~/Library/Logs/up-me-amp-sync.log
-  ```
-  A successful sync writes a line such as `synced 17 threads, exported 3, 0 events`. New
-  `synced` lines must appear after each interval. A failed sync writes
-  `sync failed, retry in 60s: …`, and the agent then tries again.
-- The cache has your threads:
-  ```sh
-  ~/.local/bin/uma ls
-  ```
-  The update times in this list are the times of the last activity in Amp. They do not
-  change when nothing happened in Amp, so use the `synced` lines in the log to see that the
-  agent works.
+1. Show the status of the agent:
+   ```sh
+   launchctl print gui/$(id -u)/dev.up-me-amp.sync
+   ```
+   | Output | Meaning and action |
+   |---|---|
+   | `Could not find service "dev.up-me-amp.sync" in domain for user gui: …` | The agent is not loaded. Install it (see above). |
+   | `state = running` and `pid = <number>` | The agent runs. Go to step 2. |
+   | The `runs` count increases and the last exit code is not zero | The agent exits and launchd restarts it. Read the log. |
+2. Wait one interval and some seconds, then read the log:
+   ```sh
+   tail -n 20 ~/Library/Logs/up-me-amp-sync.log
+   ```
+   | Log line | Meaning and action |
+   |---|---|
+   | `synced 17 threads, exported 3, 0 events` | The sync succeeded. The process ID only tells you that the agent runs. |
+   | `sync failed, retry in 60s: …` | The sync failed. The agent tries again after the interval. |
+   | No new lines | Check the agent status again. A sync can take longer than the interval. |
+3. Do a check of the cache:
+   ```sh
+   ~/.local/bin/uma ls
+   ```
+   The update times in this list are the times of the last activity in Amp. They do not
+   change when nothing happened in Amp, so use the `synced` lines in the log to see that the
+   agent works.
 
 ### Restart, change, or remove the agent
 
@@ -136,7 +174,7 @@ The agent starts at once and again at each login. If it stops, launchd starts it
   launchctl kickstart -k gui/$(id -u)/dev.up-me-amp.sync
   ```
 - Change a setting (the `amp` path, the interval, the log): stop the agent, write the file
-  again (step 3), and load it again:
+  again, and load it again:
   ```sh
   launchctl bootout gui/$(id -u)/dev.up-me-amp.sync
   ~/.local/bin/uma launchd plist --amp-bin "$(command -v amp)" --log "$HOME/Library/Logs/up-me-amp-sync.log" --interval 60 > ~/Library/LaunchAgents/dev.up-me-amp.sync.plist
@@ -171,6 +209,23 @@ rm ~/Library/LaunchAgents/dev.up-me-amp.desktop.plist
 To install a new version of the app: quit the app (menu bar item, then Quit up-me-amp), move
 `~/Applications/up-me-amp.app` to the Trash, and do step 3 of "Build and install" again.
 
+## Optional: a keyboard shortcut that also starts the app
+
+Cmd+Option+U shows the window only while up-me-amp runs: the app registers this key itself.
+To start or show the app with a key also after you quit it, use the Shortcuts app of macOS:
+
+1. In the Shortcuts app, create a new shortcut.
+2. Add the action **Open App**, and select up-me-amp (`~/Applications/up-me-amp.app`).
+3. Give the shortcut a keyboard shortcut. Apple describes the steps in
+   [Run a shortcut while working on your Mac](https://support.apple.com/guide/shortcuts-mac/apd163eb9f95/mac):
+   double-click the shortcut, click the details button, click **Add Keyboard Shortcut**, then
+   press the keys.
+4. Choose an unused key combination, such as **Control+Option+U**. The app uses Command+Option+U.
+5. Quit up-me-amp from its menu bar menu. Press your new shortcut to test that it opens the app.
+
+If you want Cmd+Option+U to work after each login without Shortcuts, start the app hidden at
+login instead: see [Optional: start the app at login](#optional-start-the-app-at-login).
+
 ## Command line
 
 The examples use `uma`. If `~/.local/bin` is not in your `PATH`, use `~/.local/bin/uma`.
@@ -180,6 +235,7 @@ The examples use `uma`. If `~/.local/bin` is not in your `PATH`, use `~/.local/b
 | `uma sync` | Gets the threads that the signed-in `amp` CLI can see one time and writes them into the cache. |
 | `uma sync --watch --interval 60` | Syncs again and again, with 60 seconds between two syncs. |
 | `uma sync --hooks hooks.toml` | Syncs and starts your hooks (see below). |
+| `uma sync --watch --delta --interval 60 --reconcile-interval 300` | Delta sync: exports only changed threads between full syncs (see "Optional: delta sync"). `--reconcile-interval` has the default 300. |
 | `uma ls` | Lists the active threads. `--archived`, `--all`, `--state <state>`, and `--json` change the list. |
 | `uma get <thread ID>` | Shows one thread as JSON. |
 | `uma launchd plist …` | Writes the sync agent file (see above). It does not load the agent. |

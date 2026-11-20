@@ -29,9 +29,30 @@ fn now_ms() -> String {
         .to_string()
 }
 
+/// Which threads a pass exports. Both kinds read both lists; only the lists and the exports
+/// decide the stored values.
+#[derive(Clone, Copy)]
+pub enum Pass<'a> {
+    /// Every active thread (the default sync).
+    Full,
+    /// Only new threads, changed list metadata, archive transitions, never-read creators,
+    /// and the hinted thread IDs (delta sync).
+    Routine { hints: &'a HashSet<String> },
+}
+
 /// One sync pass. On any error, the transaction rolls back and the database stays unchanged.
 pub fn sync(conn: &mut Connection, amp: &Amp) -> Result<Report> {
-    run(conn, amp, None)
+    run(conn, amp, Pass::Full, None)
+}
+
+/// One pass of the given kind; `on_event` runs for each change only after the commit.
+pub fn sync_pass(
+    conn: &mut Connection,
+    amp: &Amp,
+    pass: Pass,
+    on_event: Option<&mut dyn FnMut(&Event)>,
+) -> Result<Report> {
+    run(conn, amp, pass, on_event)
 }
 
 /// Call `on_event` for each change only after the transaction commits.
@@ -40,12 +61,13 @@ pub fn sync_with_events(
     amp: &Amp,
     mut on_event: impl FnMut(&Event),
 ) -> Result<Report> {
-    run(conn, amp, Some(&mut on_event))
+    run(conn, amp, Pass::Full, Some(&mut on_event))
 }
 
 fn run(
     conn: &mut Connection,
     amp: &Amp,
+    pass: Pass,
     on_event: Option<&mut dyn FnMut(&Event)>,
 ) -> Result<Report> {
     let mut events = Vec::new();
@@ -72,10 +94,20 @@ fn run(
         // `updated` is not a state revision: export every active thread on each pass.
         // Export an archived thread only on first sight, changed `updated`, archive
         // transition, or a creator that was never read (a row from an older cache).
-        let export = match &old {
-            None => true,
-            Some(o) => {
+        let cwd = item.tree.as_deref().and_then(crate::amp::tree_to_cwd);
+        let export = match (&old, pass) {
+            (None, _) => true,
+            (Some(o), Pass::Full) => {
                 !archived || o.updated_at != item.updated || !o.archived || !o.creator_checked
+            }
+            (Some(o), Pass::Routine { hints }) => {
+                o.archived != archived
+                    || !o.creator_checked
+                    || o.updated_at != item.updated
+                    || o.title != item.title.as_deref().unwrap_or_default()
+                    || o.message_count != item.message_count
+                    || o.cwd != cwd
+                    || hints.contains(&item.id)
             }
         };
         let details = match (&old, export) {
@@ -93,7 +125,7 @@ fn run(
             (None, false) => unreachable!(),
         };
         let new = Thread {
-            cwd: item.tree.as_deref().and_then(crate::amp::tree_to_cwd),
+            cwd,
             id: item.id,
             // No title yet: store an empty title; the UI shows the thread ID instead.
             title: item.title.unwrap_or_default(),

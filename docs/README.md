@@ -43,6 +43,12 @@ The cache is `~/Library/Application Support/up-me-amp/up-me-amp.db` (`UMA_DB` ov
 ## Use
 
 - `uma sync` polls Amp once; `uma sync --watch --interval 60` keeps polling.
+- Optional delta sync: `uma sync --watch --delta --interval 60 --reconcile-interval 300`
+  (`--delta` needs `--watch`; `--reconcile-interval` needs `--delta`, default 300). Each sync
+  reads both lists. Between full syncs, a sync exports only new threads, changed list data,
+  archive changes, and the threads that `amp top --stream-jsonl` names as changed (a hint
+  only). A full sync runs first, at the first sync after each reconcile interval, and while the
+  stream does not work. The desktop app and the generated LaunchAgent keep the plain mode.
 - `uma sync --hooks hooks.toml` runs your programs after each commit. Example:
   ```toml
   [[hook]]
@@ -122,7 +128,11 @@ The cache is `~/Library/Application Support/up-me-amp/up-me-amp.db` (`UMA_DB` ov
 ## Current limitations
 
 - The sync polls the `amp` CLI; it is not a real-time stream. Each poll exports every active
-  thread (about 14 s for 17 active threads).
+  thread (about 14 s for 17 active threads), except the routine syncs of `--delta`.
+- Delta sync: a short state change (working, waiting for approval, waiting for input) or a
+  short archive and unarchive between two observations can be missed. A state change without
+  a stream hint shows only after the next full sync. Hooks run only for the changes that a sync
+  sees: hooks are not an event log. `amp top --stream-jsonl` has an EXPERIMENTAL schema.
 - The REST API and its SSE stream need credentials that are not generally available (M2M app
   by a workspace admin; "Sign in with Amp" not generally available). Not used.
 - Spawn depends on the Amp agent: an orb needs plan or credits; a local executor is not

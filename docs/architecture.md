@@ -122,6 +122,14 @@ Rules:
 - `uma sync --watch` logs a failure and retries after the interval. The interval must be positive. The default is 60 seconds.
 - Cost: one export for each active thread, one after the other. On the live account, one pass takes about 14 s for 17 active threads.
 
+**Optional delta mode** (`uma sync --watch --delta --interval 60 --reconcile-interval 300`):
+
+- A full pass is the pass above. A routine pass reads both lists too, but exports only new threads, archive transitions, changed list data (`updated`, title, message count, folder), threads with a creator that was never read, and the hinted threads.
+- Hints come from a long-lived `amp top --stream-jsonl` child (EXPERIMENTAL schema). A row is hinted when its `working`, `status`, or `updatedAt` changes. The first valid frame after a start or a reconnect hints all its rows. A frame counts only with `reconnecting: false` and at least one valid row. An absent, empty, reconnecting, or malformed frame or row changes nothing. The stream never writes a value; it never marks a thread archived or idle.
+- A full pass runs first, at the first pass after `--reconcile-interval` seconds (monotonic time since the last successful full pass), and while the stream is not usable. A failed pass keeps its hints and does not move the full deadline. Hooks still run after the commit.
+- The reader is bounded (signatures, hints, line length), prints no stream text, and retries a dead stream at the watch interval. On SIGTERM, SIGINT, or SIGHUP, uma stops the child before it exits.
+- See [sync-deltas.md](sync-deltas.md) for the research and the measurement.
+
 **Phase 2 data source:** keep the Amp CLI as the data source. The [Amp External API reference](https://ampcode.com/api/external) requires OAuth with `amp.api:threads.meta:read` for list, metadata, and SSE. SSE requires a Sign in with Amp token. Amp restricts access to that experimental feature.
 
 The read-only probe returned HTTP 401 for workspace list, thread metadata, and SSE without an External API token. No approved token was available. This result proves that unsigned requests fail. It does not test an approved token. Do not enable REST or SSE on this evidence.

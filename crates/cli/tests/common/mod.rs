@@ -34,6 +34,14 @@ printf '%s\n' "$key" >> "$d/calls.log"
 if [ -f "$d/$key.sleep" ]; then sleep "$(cat "$d/$key.sleep")"; fi
 if [ -f "$d/$key.bg" ]; then sleep "$(cat "$d/$key.bg")" & echo $! > "$d/bg.pid"; fi
 if [ -f "$d/$key.code" ]; then echo "fake failure" >&2; exit "$(cat "$d/$key.code")"; fi
+if [ -f "$d/$key.stream" ]; then
+  # A long-lived stream: print frame-0, frame-1, ... as the test writes them; stop on stream.exit.
+  i=0
+  while [ ! -f "$d/stream.exit" ]; do
+    if [ -f "$d/frame-$i" ]; then cat "$d/frame-$i"; echo; i=$((i+1)); else sleep 0.05; fi
+  done
+  exit 0
+fi
 if [ -f "$d/$key.out" ]; then cat "$d/$key.out"; exit 0; fi
 echo "fake amp: no fixture for $key" >&2
 exit 3
@@ -133,6 +141,33 @@ exit 3
             .trim()
             .parse()
             .ok()
+    }
+
+    /// Makes `amp top --stream-jsonl` a long-lived stream of the frames from `push_frame`.
+    pub fn enable_stream(&self) {
+        fs::write(self.path(&["top", "--stream-jsonl"], "stream"), "").unwrap();
+    }
+
+    /// Writes the next stream frame (atomically, so the stream never reads half a frame).
+    pub fn push_frame(&self, frame: &Value) {
+        let n = (0..)
+            .find(|i| !self.dir.path().join(format!("frame-{i}")).exists())
+            .unwrap();
+        let tmp = self.dir.path().join("frame.tmp");
+        fs::write(&tmp, frame.to_string()).unwrap();
+        fs::rename(&tmp, self.dir.path().join(format!("frame-{n}"))).unwrap();
+    }
+
+    /// Ends every running and later `amp top` stream at once.
+    pub fn kill_stream(&self) {
+        fs::write(self.dir.path().join("stream.exit"), "").unwrap();
+    }
+
+    pub fn stream_starts(&self) -> usize {
+        self.calls()
+            .iter()
+            .filter(|c| c.as_str() == "top_--stream-jsonl_")
+            .count()
     }
 
     pub fn calls(&self) -> Vec<String> {

@@ -40,5 +40,15 @@ if [[ -z $first_mkdir || ( -n $first_bootstrap && $first_mkdir -gt $first_bootst
     printf 'create ~/Library/LaunchAgents (mkdir -p) before the first launchctl bootstrap\n'; fail=1
 fi
 grep -qiE 'generator does not enable hooks|does not enable hooks' "$doc" || { printf 'state that the LaunchAgent generator does not enable hooks\n'; fail=1; }
+# Optional delta sync: the exact command in both guides, and only real `uma sync` flags.
+delta_cmd='uma sync --watch --delta --interval 60 --reconcile-interval 300'
+for guide in README.md "$doc"; do
+    grep -qF -- "$delta_cmd" "$guide" || { printf '%s lacks the delta command: %s\n' "$guide" "$delta_cmd"; fail=1; }
+done
+sync_flags=$("$uma" sync --help | grep -oE -- '--[a-z-]+' | sort -u)
+while read -r flag; do
+    grep -qx -- "$flag" <<<"$sync_flags" || { printf 'documented `uma sync %s` is not a uma sync flag\n' "$flag"; fail=1; }
+done < <(grep -hoE 'uma sync( --?[a-z-]+( [^ `-][^ `]*)?)+' README.md "$doc" | grep -oE -- '--[a-z-]+' | sort -u)
+grep -qi 'not an event log' "$doc" || { printf 'state that hooks are not an event log\n'; fail=1; }
 [[ $fail == 0 ]] && printf 'docs check: OK\n'
 exit "$fail"
