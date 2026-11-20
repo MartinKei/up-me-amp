@@ -22,9 +22,12 @@ func descendants(_ root: AXUIElement, _ depth: Int) -> [AXUIElement] {
     let children: [AXUIElement] = attr(root, kAXChildrenAttribute) ?? []
     return [root] + children.flatMap { descendants($0, depth - 1) }
 }
+// WebKit can expose the same name as the title AND the description; take the first one.
 func label(_ e: AXUIElement) -> String {
-    [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
-        .compactMap { attr(e, $0) as String? }.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute]
+        .compactMap { attr(e, $0) as String? }
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .first { !$0.isEmpty } ?? ""
 }
 
 guard AXIsProcessTrusted() else { fail("Grant Accessibility access to the test terminal.") }
@@ -71,8 +74,9 @@ func dump() {
         }
     }
 }
-let rowRole = kAXCheckBoxRole as String
-func rows() -> [String] { all().filter { role($0) == rowRole }.map(label).filter { $0.hasPrefix("Title ") }.map { String($0.prefix(7)) }.sorted() }
+// Thread rows are table rows (role="row"); the Mine/All buttons are toggle buttons.
+let toggleRole = kAXCheckBoxRole as String
+func rows() -> [String] { all().filter { role($0) == kAXRowRole as String }.map(label).filter { $0.hasPrefix("Title ") }.sorted() }
 func summary() -> String? { all().map(label).first { $0.hasPrefix("Graph: ") } }
 func links() -> [String] {
     all().filter { role($0) == kAXStaticTextRole as String }.map(label).filter { $0.contains("→") }
@@ -87,6 +91,8 @@ func expect(_ what: String, _ seconds: Double = 15, _ c: @escaping () -> Bool) {
     guard until(seconds, c) else { dump(); fail(what) }
 }
 
+// The stored Mine/All preference is shared with the installed app: set All explicitly.
+press(toggleRole, "All") { $0 == "All" }
 // Tree (All): A, B, C. Archive: Z.
 expect("tree (All) = A, B, C; got \(rows())") { rows() == ["Title A", "Title B", "Title C"] }
 print("App tree (All): Title A, Title B, Title C")
@@ -101,17 +107,16 @@ expect("graph links: \(links())") { links() == ["Title A → Title B (Amp parent
 print("App graph (All): 3 threads, 2 links (Amp parent A→B, local link A→C)")
 
 // Ownership: Mine = threads created by the current user (u-me): A, C.
-press(rowRole, "Mine") { $0 == "Mine" }
+press(toggleRole, "Mine") { $0 == "Mine" }
 expect("graph (Mine): \(summary() ?? "none")") { summary()?.contains("Graph: 2 threads, 1 links") == true }
 press(kAXRadioButtonRole as String, "Threads tab") { $0 == "Threads" }
 expect("tree (Mine) = A, C; got \(rows())") { rows() == ["Title A", "Title C"] }
 print("App Mine: tree Title A, Title C; graph 2 threads, 1 link")
-press(rowRole, "All") { $0 == "All" }
+press(toggleRole, "All") { $0 == "All" }
 expect("tree (All) again; got \(rows())") { rows().count == 3 }
 
 // UI action: archive C -> fake amp -> the app's sync -> C moves to the archive.
-press(rowRole, "row C") { $0.hasPrefix("Title C ") }
-press(kAXButtonRole as String, "Archive action") { $0 == "Archive" }
+press(kAXButtonRole as String, "Archive Title C") { $0 == "Archive Title C" }
 expect("C left the tree; got \(rows())", 20) { rows() == ["Title A", "Title B"] }
 press(kAXRadioButtonRole as String, "Archive tab") { $0 == "Archive" }
 expect("archive = C, Z; got \(rows())") { rows() == ["Title C", "Title Z"] }

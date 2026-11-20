@@ -21,10 +21,12 @@ func descendants(_ root: AXUIElement, _ depth: Int) -> [AXUIElement] {
     let children: [AXUIElement] = attr(root, kAXChildrenAttribute) ?? []
     return [root] + children.flatMap { descendants($0, depth - 1) }
 }
+// WebKit can expose the same name as the title AND the description; take the first one.
 func label(_ e: AXUIElement) -> String {
-    [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
+    [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute]
         .compactMap { attr(e, $0) as String? }
-        .joined(separator: " ")
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .first { !$0.isEmpty } ?? ""
 }
 
 let binary = CommandLine.arguments[1]
@@ -55,7 +57,7 @@ kill(pid, SIGUSR1)
 // HTML <button> is AXButton; role="tab" is AXRadioButton; a thread row is a toggle
 // button (aria-pressed), which WebKit exposes as AXCheckBox. The Archive tab and the
 // Archive action share their text, so the role selects the right one.
-let rowRole = kAXCheckBoxRole as String
+let rowRole = kAXRowRole as String
 func elements(_ role: String) -> [AXUIElement] {
     descendants(ax, 14).filter { (attr($0, kAXRoleAttribute) as String?) == role }
 }
@@ -76,23 +78,23 @@ func press(_ needle: String, _ role: String = kAXButtonRole as String) {
 }
 func log(_ name: String) -> String { (try? String(contentsOfFile: "\(scratch)/\(name)", encoding: .utf8)) ?? "" }
 
-// Select the thread row in the tree, then Open in Amp.
-press("Title \(id)", rowRole)
-press("Open in Amp")
+// The test storage is fresh (Mine is the default): choose All explicitly.
+press("All", kAXCheckBoxRole as String)
+// Open in Amp from the row's icon button.
+press("Open Title \(id) in Amp")
 let expected = "-a Amp https://ampcode.com/threads/\(id)"
 guard until(5, { log("open-calls.log").contains(expected) }) else { fail("open was not called with: \(expected)") }
 print("Open in Amp: \(expected)")
 
-// Archive it; the background sync moves it to the Archive view.
-press("Archive")
+// Archive it from the row; the background sync moves it to the Archive view.
+press("Archive Title \(id)")
 guard until(10, { log("amp-calls.log").contains("threads archive \(id)") }) else { fail("archive was not called") }
 press("Archive", kAXRadioButtonRole as String)  // the Archive tab
 guard until(15, { button("Title \(id)", rowRole) != nil }) else { fail("The thread did not appear in the Archive view") }
 print("Archive: the thread moved to the Archive view")
 
 // Unarchive it from the Archive view; it moves back to the tree.
-press("Title \(id)", rowRole)
-press("Unarchive")
+press("Unarchive Title \(id)")
 guard until(10, { log("amp-calls.log").contains("threads archive --unarchive \(id)") }) else { fail("unarchive was not called") }
 guard until(15, { button("Title \(id)", rowRole) == nil }) else { fail("The thread stayed in the Archive view") }
 press("Threads", kAXRadioButtonRole as String)  // the tree tab

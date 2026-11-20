@@ -66,15 +66,17 @@ fn show_from_any_thread(app: &tauri::AppHandle) {
     }
 }
 
-/// Test seam show trigger: in test mode, SIGUSR1 runs the native `show` on the main
-/// thread. The handler only writes one byte to a pipe (async-signal-safe).
+/// Test seam triggers: in test mode, SIGUSR1 runs the native `show` on the main thread, and
+/// SIGUSR2 tells the page to refresh from the cache (the `sync-finished` event, as after
+/// the app's own sync). Each handler only writes one byte to a pipe (async-signal-safe).
 #[cfg(feature = "test-seam")]
 static SHOW_PIPE_WRITE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 #[cfg(feature = "test-seam")]
-extern "C" fn on_sigusr1(_: libc::c_int) {
+extern "C" fn on_test_signal(signal: libc::c_int) {
     let fd = SHOW_PIPE_WRITE.load(Ordering::Relaxed);
+    let byte: u8 = if signal == libc::SIGUSR2 { 2 } else { 1 };
     if fd >= 0 {
-        unsafe { libc::write(fd, [1u8].as_ptr().cast(), 1) };
+        unsafe { libc::write(fd, [byte].as_ptr().cast(), 1) };
     }
 }
 #[cfg(feature = "test-seam")]
@@ -84,11 +86,20 @@ fn install_test_show_signal(app: tauri::AppHandle) {
         return;
     }
     SHOW_PIPE_WRITE.store(fds[1], Ordering::Relaxed);
-    let handler: extern "C" fn(libc::c_int) = on_sigusr1;
+    let handler: extern "C" fn(libc::c_int) = on_test_signal;
     unsafe { libc::signal(libc::SIGUSR1, handler as libc::sighandler_t) };
+    unsafe { libc::signal(libc::SIGUSR2, handler as libc::sighandler_t) };
     std::thread::spawn(move || {
         let mut byte = 0u8;
         while unsafe { libc::read(fds[0], (&mut byte as *mut u8).cast(), 1) } == 1 {
+            if byte == 2 {
+                use tauri::Emitter;
+                let _ = app.emit(
+                    "sync-finished",
+                    serde_json::json!({ "ok": true, "message": "test refresh" }),
+                );
+                continue;
+            }
             let _ = app.run_on_main_thread(|| {
                 if let Some(mtm) = MainThreadMarker::new() {
                     show(mtm);

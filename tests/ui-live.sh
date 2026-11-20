@@ -14,6 +14,8 @@ bundle="$scratch/up-me-amp.app"
 check="$scratch/ui-live"
 amp="$scratch/amp"
 export UMA_DB="$scratch/cache.db"
+# Own bundle identifier: WebKit storage stays apart from the installed app.
+test_id=dev.up-me-amp.desktop.ui-live-test
 ids=(A B C D F L Z)
 cleanup() {
     # Keep the screenshot also when a check failed: it is the evidence.
@@ -25,6 +27,7 @@ cleanup() {
     rm -f -- "$check" "$amp" "$UMA_DB" "$UMA_DB-wal" "$UMA_DB-shm" "$scratch/all.json" "$scratch/active.json" "$scratch/accounts.json" "$scratch/slow" "$scratch/window.png"
     for k in "${ids[@]}"; do rm -f -- "$scratch/export-$k.json"; done
     rmdir -- "$scratch" 2>/dev/null || true
+    rm -rf -- "$HOME/Library/WebKit/$test_id" "$HOME/Library/Caches/$test_id"
 }
 trap cleanup EXIT INT TERM
 
@@ -63,6 +66,7 @@ sqlite3 "$UMA_DB" "INSERT INTO links (from_id, to_id, kind, source, created_at) 
 cargo build --locked --release -p up-me-amp --features test-seam --target-dir "$PWD/target/test-seam"
 mkdir -p "$bundle/Contents/MacOS"
 cp app/Info.plist "$bundle/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $test_id" "$bundle/Contents/Info.plist"
 cp target/test-seam/release/up-me-amp "$bundle/Contents/MacOS/up-me-amp"
 codesign --sign - --force "$bundle"
 /usr/bin/swiftc tests/ui-live.swift -o "$check"

@@ -121,3 +121,119 @@ export function terminalMessage(r) {
       return "Opened";
   }
 }
+
+// ---- Threads/Archive table ----
+
+/**
+ * Table rows for the Threads view (active threads) or the Archive view (archived threads):
+ * the same hierarchy for both (newest roots first, each child right after its parent), with
+ * the depth for indentation. The filter keeps matching rows and their ancestors.
+ */
+export function threadRows(threads, links, view, query) {
+  const archived = view === "archive";
+  const scoped = threads
+    .filter((t) => Boolean(t.archived) === archived)
+    // buildTree keeps only non-archived threads, so it gets the scoped set as "active".
+    .map((t) => ({ ...t, archived: false, _archived: t.archived }));
+  const rows = [];
+  const walk = (node, depth) => {
+    const { _archived, ...thread } = node.thread;
+    rows.push({ thread: { ...thread, archived: _archived }, depth });
+    node.children.forEach((c) => walk(c, depth + 1));
+  };
+  filterTree(buildTree(scoped, links), query).forEach((n) => walk(n, 0));
+  return rows;
+}
+
+/** The status dot: grey for an archived thread, else the agent state. */
+export function dotClass(thread) {
+  if (thread.archived) return "dot state-archived";
+  const state = (thread.agent_state ?? "unknown").replace(/[^a-z_]/g, "");
+  return `dot state-${state || "unknown"}`;
+}
+
+export function folderName(cwd) {
+  const name = cwd ? cwd.split("/").filter(Boolean).pop() : "";
+  return name || "—";
+}
+
+// ---- Row actions (context menu and More button) ----
+
+/**
+ * The actions of a thread, each enabled or disabled with a reason. Archived threads are
+ * never unarchived implicitly: Fork and Spawn stay disabled until the user unarchives.
+ */
+export function menuItems(thread, { busy }) {
+  const items = [
+    { id: "open", label: "Open in Amp" },
+    { id: "fork", label: "Fork…" },
+    { id: "spawn", label: "Spawn…" },
+    { id: "archive", label: thread.archived ? "Unarchive" : "Archive" },
+    { id: "terminal", label: "Open terminal" },
+  ];
+  const reason = (id) => {
+    if (busy) return "Another action is running";
+    if ((id === "fork" || id === "spawn") && thread.archived) return "Unarchive the thread first";
+    if (id === "spawn" && thread.agent_state !== "idle") {
+      return `Spawn needs an idle thread (now: ${thread.agent_state ?? "unknown"})`;
+    }
+    if (id === "terminal" && !thread.cwd) return "The thread has no local folder";
+    return null;
+  };
+  return items.map((item) => {
+    const why = reason(item.id);
+    return { ...item, enabled: why === null, reason: why };
+  });
+}
+
+// ---- Keys ----
+
+/**
+ * The app action for a key event, or null to leave the event alone. `focus` is what owns
+ * the focus: "row", "editable" (input, textarea), "button", or "other". Editable fields
+ * keep all their standard keys; only Cmd+F (find) is taken everywhere.
+ */
+export function keyAction(e, { focus }) {
+  const command = e.metaKey && !e.ctrlKey && !e.altKey;
+  if (command && !e.shiftKey && e.key.toLowerCase() === "f") return "focus-search";
+  if (focus === "editable") return null;
+  if (e.key === "Escape") return "escape";
+  if ((focus !== "row" && focus !== "node") || command || e.ctrlKey || e.altKey) return null;
+  // A graph card (node) handles its arrow keys itself (graph.mjs).
+  if (e.key === "ArrowDown" && focus === "row") return "next-row";
+  if (e.key === "ArrowUp" && focus === "row") return "previous-row";
+  if (e.key === "PageUp" && focus === "row" && !e.shiftKey) return "first-row";
+  if (e.key === "PageDown" && focus === "row" && !e.shiftKey) return "last-row";
+  if (e.key === "Enter") return "open";
+  if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) return "menu";
+  return null;
+}
+
+// ---- Owner filter ----
+
+/** Mine on the first run; an explicit choice (All or Mine) is kept. */
+export function initialOwner(stored) {
+  return stored === "all" ? "all" : "mine";
+}
+
+// ---- Selection and focus ----
+
+/**
+ * The selection after a refresh: the same thread while it is visible, else the row now at
+ * its old position (or the new last row), else the first row; null for an empty view.
+ */
+export function fallbackSelection(selected, previousIds, ids) {
+  if (!ids.length) return null;
+  if (selected && ids.includes(selected)) return selected;
+  const at = previousIds.indexOf(selected);
+  if (at < 0) return ids[0];
+  return ids[Math.min(at, ids.length - 1)];
+}
+
+/**
+ * Cold open: the first row takes the focus only when nobody has it yet (`active` is the
+ * focus kind: "body" or "none"), no dialog is open, and Settings is not shown.
+ */
+export function initialFocusAllowed({ active, dialogOpen, view }) {
+  return (active === "body" || active === "none") && !dialogOpen && view !== "settings";
+}

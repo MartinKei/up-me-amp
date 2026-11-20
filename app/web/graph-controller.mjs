@@ -1,14 +1,13 @@
 // Mount control for the Graph tab. It loads nothing by itself: app.js passes the loader
-// of the renderer module, so the renderer and its libraries still load only on
-// the first Graph tab open.
+// of the renderer module, so the renderer loads only on the first Graph tab open.
 //
-// The library load is asynchronous. While it is pending, the user can leave the tab or a
+// The module load is asynchronous. While it is pending, the user can leave the tab or a
 // new snapshot can arrive. So after each await the controller checks the current view
 // and snapshot again: it mounts only into a current Graph tab, with the latest snapshot.
 
 const keyOf = (s) => JSON.stringify([s.threads, s.links]);
 
-export function createGraphController({ load, host, view, snapshot, onSelect, onError }) {
+export function createGraphController({ load, host, view, snapshot, onSelect, onOpen, onError }) {
   let mounted = null;
   let mountedKey = "";
   let pending = null;
@@ -33,10 +32,9 @@ export function createGraphController({ load, host, view, snapshot, onSelect, on
     pending ??= (async () => {
       try {
         const graph = await load();
-        await graph.loadLibraries();
-        if (!wanted() || mounted) return; // the tab changed while the libraries loaded
+        if (!wanted() || mounted) return; // the tab changed while the module loaded
         const latest = snapshot();
-        mounted = graph.mountGraph(host(), latest, onSelect);
+        mounted = graph.mountGraph(host(), latest, { onSelect, onOpen });
         mountedKey = keyOf(latest);
       } catch (e) {
         onError(e);

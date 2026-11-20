@@ -18,6 +18,8 @@ check="$scratch/e2e-webkit"
 amp="$scratch/amp"
 hook="$scratch/hook"
 export UMA_DB="$scratch/cache.db"
+# Own bundle identifier: WebKit storage stays apart from the installed app.
+test_id=dev.up-me-amp.desktop.e2e-webkit-test
 ids=(A B C Z)
 cleanup() {
     pkill -f "^$bundle/Contents/MacOS/up-me-amp" >/dev/null 2>&1 || true
@@ -28,6 +30,7 @@ cleanup() {
         "$scratch/all.json" "$scratch/active.json" "$scratch/active-archived.json" "$scratch/accounts.json" "$scratch/amp.log"
     for k in "${ids[@]}"; do rm -f -- "$scratch/export-$k.json"; done
     rmdir -- "$scratch" 2>/dev/null || true
+    rm -rf -- "$HOME/Library/WebKit/$test_id" "$HOME/Library/Caches/$test_id"
 }
 trap cleanup EXIT INT TERM
 
@@ -86,6 +89,7 @@ sqlite3 "$UMA_DB" "INSERT INTO links (from_id, to_id, kind, source, created_at) 
 cargo build --locked --release -p up-me-amp --features test-seam --target-dir "$PWD/target/test-seam" >/dev/null 2>&1 || fail "cannot build the app"
 mkdir -p "$bundle/Contents/MacOS"
 cp app/Info.plist "$bundle/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $test_id" "$bundle/Contents/Info.plist"
 cp target/test-seam/release/up-me-amp "$bundle/Contents/MacOS/up-me-amp"
 codesign --sign - --force "$bundle" >/dev/null 2>&1
 /usr/bin/swiftc tests/e2e-webkit.swift -o "$check" || fail "cannot compile the AX check"

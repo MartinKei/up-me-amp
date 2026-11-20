@@ -58,6 +58,10 @@ stage "2 core+cli clippy" cargo clippy --locked -p uma-core -p uma --all-targets
 stage "3 launchd (fake amp, GUI domain, cleanup)" bash tests/launchd-smoke.sh
 stage "4 native shell close (no focus)" bash tests/desktop-shell-noninteractive.sh 20
 stage "5 end-to-end WebKit (CLI sync+hooks -> app)" env UMA_LIVE_GUI=1 bash tests/e2e-webkit.sh
+stage "5 table, menu, dialog (no focus)" env UMA_LIVE_GUI=1 bash tests/table-live.sh
+stage "5 settings: theme, persistence, graph palette (no focus)" env UMA_LIVE_GUI=1 bash tests/settings-live.sh
+stage "5 graph: cards, links, menu, theme, zoom (no focus)" env UMA_LIVE_GUI=1 bash tests/graph-live.sh
+stage "5 focus: activation, cold open, refresh (no focus)" env UMA_LIVE_GUI=1 bash tests/focus-live.sh
 stage "6 isolated herdr worktree actions" env UMA_LIVE_HERDR=1 bash tests/terminal-live.sh
 
 printf '\n===== ACCEPTANCE SUMMARY\n'

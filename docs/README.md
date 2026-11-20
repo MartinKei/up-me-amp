@@ -53,17 +53,71 @@ The cache is `~/Library/Application Support/up-me-amp/up-me-amp.db` (`UMA_DB` ov
 - `uma ls` (active), `uma ls --archived`, `uma ls --all`, `uma ls --state idle`, `--json`;
   `uma get <thread ID>`.
 - The app: the window shows at once. Close hides it; Cmd+Option+U, the Dock icon, and the
-  menu bar item show it again. Tabs: Threads (tree), Graph, Archive. Mine/All filters by the
-  Amp creator. Select a thread for its actions:
+  menu bar item show it again. Tabs: Threads, Graph, Archive. Mine/All filters by the Amp
+  creator; Mine is the default on the first run, and an explicit choice is kept.
+- Threads and Archive are one table: Title (with the hierarchy as indentation), Status,
+  Folder, Updated, and Actions. An archived thread has a grey dot. Each row has icon buttons:
+  Open in Amp, Archive/Unarchive, and More (the same menu as a right-click on the row).
+- The row menu: **Open in Amp**, **Fork…**, **Spawn…**, **Archive/Unarchive**, **Open
+  terminal**. An action that is not possible stays visible, disabled, with its reason (for
+  example: Fork and Spawn need an unarchived thread; Spawn needs an idle thread; Open terminal
+  needs a local folder). Nothing is unarchived implicitly.
   - **Open in Amp** opens the exact thread in the Amp desktop app.
   - **Archive / Unarchive** calls `amp threads archive`.
   - **Open terminal** opens the thread folder: herdr when it runs (focus or open the
     worktree, or create the managed worktree `<source parent>/<name>-uma-worktrees/<thread ID>`
     on branch `uma/<thread ID>` for a Git subfolder; committed files only), else the terminal
     app (`UMA_TERMINAL_APP`, default Terminal).
-  - **Fork** creates a new thread whose first turn gets the parent URL and your task, and
-    records a local link. **Spawn** asks an idle parent to create the child, so Amp records the
-    parent; it shows only children that Amp recorded.
+  - **Fork…** asks for the task in a dialog, then creates a new thread whose first turn gets
+    the parent URL and the task, and records a local link. **Spawn…** asks for the task, then
+    asks the idle parent to create the child, so Amp records the parent; it shows only
+    children that Amp recorded.
+- Focus: each activation of Threads, Graph, or Archive (click, tab keys, or shortcut) selects
+  and focuses the first row or card. An empty view keeps the focus on its tab. On a cold
+  open, the first row gets the focus when the first rows arrive, unless you already used
+  the window (Search, a button, a dialog, or Settings). A sync or a filter keeps the
+  selection; when the selected thread is gone, the row at its position takes over.
+- Keys: Tab reaches the row and its buttons; Up/Down move between rows; Page Up/Page Down
+  go to the first/last visible row (in the graph: the first/last card); Enter (or a double
+  click) opens the thread in Amp; Shift+F10 or the menu key opens the row menu. Text fields
+  keep their standard keys. There is no WebKit menu (no Reload); a right-click outside a row
+  or a graph card does nothing.
+- The graph shows one card for each active thread: the full title, the status, and the
+  folder when it is known. Each tree depth has its own lane. A card has one primary parent:
+  the Amp parent, else the local parent with the smallest thread ID. A primary parent that
+  closes a cycle is not used, and the card becomes a root. Other links stay visible as
+  dashed lines ("second parent").
+  - Mouse: a click selects a card, a double click opens it in Amp, and a right-click shows
+    the same menu as a table row.
+  - Keys: Tab reaches the graph. Left goes to the primary parent, Right to the first child,
+    and Up/Down to the previous or next sibling. Enter opens the card in Amp, and Shift+F10
+    or the menu key opens the menu.
+  - Zoom: the buttons −, the percentage (reset to 100%), and + below the graph change the
+    zoom in 10% steps from 50% to 200%. Cmd+mouse wheel over the graph zooms around the
+    pointer; a wheel without Cmd scrolls. The zoom stays across sync updates and tab
+    changes until the app quits. The zoom of the app window does not change.
+  - The cards show no executor (orb, runner, or local). The cache has no confirmed executor
+    data, and the undocumented `executorType` cannot identify a runner thread.
+- Settings (the gear button or Cmd+,; Esc or Done closes):
+  - Appearance: System (the default), Dark, or Light. The graph uses the same palette.
+  - Preferred executor: Amp orb (the default), Runner, or Local. This is a preference only.
+    It does not start an orb or a runner, and Fork and Spawn do not use it yet.
+  - Keyboard shortcuts for the selected row: Open in Amp Cmd+Option+O, Fork Cmd+Option+F,
+    Spawn Cmd+Option+S, Archive/Unarchive Cmd+Option+A, Open terminal Cmd+Option+T, and
+    Search Cmd+F; views: Show Threads F1, Show Graph F2, Show Archive F3. Select a shortcut
+    and press the new keys; Esc cancels. A thread action needs Cmd or Ctrl. A view shortcut
+    needs Cmd or Ctrl, or is a plain F1, F2, or F3. The app rejects a shortcut that another
+    action uses or that text editing or macOS uses (for example Cmd+C, Cmd+Q). Reset puts
+    back one default or all defaults. In a text field, only Search and the view shortcuts
+    work.
+  - Each tab shows its current view shortcut in its tooltip, for example "Graph (F2)", and
+    in `aria-keyshortcuts` for screen readers. A rebind or a reset updates both at once.
+  - The window handles all these keys itself. They are not global shortcuts: they work
+    only when the up-me-amp window has the focus. On some Macs, F1 to F3 control the screen
+    brightness or Mission Control; then press Fn with the key.
+  - Cmd+Option+U (show the window from anywhere) is fixed. It is a native global shortcut,
+    and a safe test of a change and its rollback is not available.
+  - The app keeps the settings in its WebKit storage.
 
 ## Current limitations
 
@@ -75,10 +129,13 @@ The cache is `~/Library/Application Support/up-me-amp/up-me-amp.db` (`UMA_DB` ov
   supported for Spawn; a runner works (verified with the operator's runner).
 - Fork memory for a partial fork (child created, first turn failed) is in memory only.
 - Mine/All: today `amp threads list` returns only your own threads, so Mine equals All.
-- The graph: nodes on one line can hide a link line (the accessible link list has all links).
 - The executor of a thread (`executorType`) is undocumented and cannot identify runner threads.
 - GUI tests need an unlocked session; they skip (exit 77) when the screen is locked.
 - A LaunchAgent cannot run a binary inside `~/Documents`; install `uma` outside it.
+- Keyboard keys and the mouse wheel are unit-tested only; the live tests inject no keys and
+  no mouse input. The live tests use AXPress, which runs the click handler of a button.
+- The native window background is dark. With the Light theme, the window can show dark for a
+  moment before the page loads.
 - The LaunchAgent generator does not enable hooks (see Install).
 
 ## Phase reports
@@ -110,6 +167,10 @@ It runs these stages:
 | 3 launchd | `bash tests/launchd-smoke.sh` | earlier (phase 2) |
 | 4 native shell close, no focus | `bash tests/desktop-shell-noninteractive.sh 20` | earlier (phase 3) |
 | 5 end-to-end WebKit | `UMA_LIVE_GUI=1 bash tests/e2e-webkit.sh` | new |
+| 5 table, menu, dialog, no focus | `UMA_LIVE_GUI=1 bash tests/table-live.sh` | new (table UI) |
+| 5 settings, no focus | `UMA_LIVE_GUI=1 bash tests/settings-live.sh` | new (Settings) |
+| 5 graph, no focus | `UMA_LIVE_GUI=1 bash tests/graph-live.sh` | new (graph cards, zoom) |
+| 5 focus, no focus | `UMA_LIVE_GUI=1 bash tests/focus-live.sh` | new (view focus) |
 | 6 isolated herdr worktrees | `UMA_LIVE_HERDR=1 bash tests/terminal-live.sh` | earlier (phase 4) |
 
 **Optional live tests** (each verified earlier; not in the primary gate):
@@ -117,7 +178,6 @@ It runs these stages:
 | Command | What it touches |
 |---|---|
 | `UMA_LIVE_GUI=1 bash tests/views-live.sh` | test window, no focus |
-| `UMA_LIVE_GUI=1 bash tests/graph-live.sh` | test window, no focus |
 | `UMA_LIVE_GUI=1 bash tests/ui-live.sh` | test window, no focus |
 | `UMA_LIVE_AMP=1 bash tests/amp-open-live.sh` | quits and opens the real Amp app (needs approval) |
 | `UMA_LIVE_AMP_WRITE=1 cargo test -p up-me-amp --test fork_spawn_live -- --ignored --nocapture` | creates disposable real Amp threads (needs approval; uses credits) |

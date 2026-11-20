@@ -19,7 +19,7 @@ uma-core = { version = "0.1.0", path = "../crates/core" }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }
 
 [features]
-# Test-only regression seam (UMA_SHELL_NO_ACTIVATE, SIGUSR1 show). Never in release bundles.
+# Test-only regression seam (UMA_SHELL_NO_ACTIVATE, SIGUSR1 show, SIGUSR2 refresh). Never in release bundles.
 test-seam = []
 
 [dev-dependencies]

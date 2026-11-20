@@ -103,7 +103,7 @@ func press(_ r: String, _ name: String, _ match: @escaping (String) -> Bool) {
 }
 let rowRole = kAXCheckBoxRole as String  // thread rows and owner buttons are toggle buttons
 func rows() -> [String] {
-    all().filter { role($0) == rowRole }.map { label($0).trimmingCharacters(in: .whitespaces) }
+    all().filter { role($0) == kAXRowRole as String }.map { label($0).trimmingCharacters(in: .whitespaces) }
         .filter { $0.hasPrefix("Title ") }.map { String($0.prefix(7)) }
 }
 func texts() -> [String] {
@@ -111,14 +111,13 @@ func texts() -> [String] {
         .map { label($0).trimmingCharacters(in: .whitespaces) }
         .map { $0.hasPrefix("• ") ? String($0.dropFirst(2)) : $0 }
 }
-func graphOrder() -> [String] {
-    // Ordered list items: WebKit prefixes "1. ", "2. ", …
-    texts().compactMap { t in t.range(of: "Row: ").map { String(t[$0.upperBound...]) } }
-}
+/// In the Graph tab the table is hidden: the rows are the graph cards, top to bottom.
+func graphOrder() -> [String] { rows() }
 func summary() -> String? { all().map(label).first { $0.contains("Graph: ") } }
 func indicator() -> Bool { all().contains { label($0).contains("Syncing") } }
 
-// 1. Tree with All (default): 6 active threads.
+// 1. Tree with All (chosen explicitly: the test storage is fresh, Mine is the default).
+press(rowRole, "All") { $0 == "All" }
 guard until(15, { rows().count == 6 }) else { dump(); fail("All: expected 6 rows, got \(rows())") }
 print("All: tree shows 6 active threads")
 
@@ -140,47 +139,7 @@ let expectedAll = ["Title A", "Title B", "Title C", "Title D", "Title F", "Title
 guard until(5, { graphOrder() == expectedAll }) else { dump(); fail("All graph order: \(graphOrder())") }
 print("Graph (All): 6 threads, 5 links; rows top to bottom: \(graphOrder().joined(separator: ", "))")
 
-// 4. Screenshot of the test window (fake data), when the system allows it.
-let windows = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
-if let wid = windows.first(where: {
-    ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0
-        && (($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }?.width ?? 0) == 720
-})?[kCGWindowNumber as String] as? CGWindowID {
-    usleep(500_000)
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    p.arguments = ["-x", "-o", "-l\(wid)", "\(scratch)/window.png"]
-    try p.run()
-    p.waitUntilExit()
-    print("Screenshot: \(p.terminationStatus == 0 ? "taken" : "not taken (status \(p.terminationStatus))")")
-    // Pixel check of the graph area (fake data): mostly the charcoal --bg, plus pixels in
-    // the idle-node color (--state-idle) and the label color (--text). A full gray or
-    // empty surface fails. AX alone cannot see the WebGL drawing.
-    if let image = NSImage(contentsOfFile: "\(scratch)/window.png"),
-       let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-       let data = cg.dataProvider?.data, let bytes = CFDataGetBytePtr(data) {
-        let (w, h, bpr) = (cg.width, cg.height, cg.bytesPerRow)
-        func near(_ x: Int, _ y: Int, _ r: Int, _ g: Int, _ b: Int, _ tol: Int) -> Bool {
-            let o = y * bpr + x * 4
-            return abs(Int(bytes[o]) - r) <= tol && abs(Int(bytes[o + 1]) - g) <= tol && abs(Int(bytes[o + 2]) - b) <= tol
-        }
-        var total = 0, bg = 0, idle = 0, label = 0
-        // The graph area: below the header (~22%) and above the legend and footer (~12%).
-        for y in stride(from: h * 22 / 100, to: h * 85 / 100, by: 2) {
-            for x in stride(from: 0, to: w, by: 2) {
-                total += 1
-                if near(x, y, 0x1f, 0x22, 0x27, 6) { bg += 1 }
-                if near(x, y, 0x8f, 0xb4, 0x7a, 24) { idle += 1 }
-                if near(x, y, 0xe4, 0xe6, 0xea, 24) { label += 1 }
-            }
-        }
-        let bgShare = Double(bg) / Double(max(total, 1))
-        print(String(format: "Pixels: background %.0f%%, idle-node pixels %d, label pixels %d", bgShare * 100, idle, label))
-        guard bgShare > 0.6, idle > 20, label > 50 else { fail("The graph did not draw nodes and labels on the charcoal canvas") }
-    } else {
-        fail("Cannot read the screenshot")
-    }
-}
+// 4. Graph pixels and themes: tests/graph-live.sh and tests/settings-live.sh.
 
 // 5. Mine: only the current user's threads, in the graph and in the tree.
 press(rowRole, "Mine") { $0 == "Mine" }

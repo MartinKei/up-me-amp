@@ -16,6 +16,8 @@ check="$scratch/views-live"
 amp="$scratch/amp"
 open_fake="$scratch/open"
 export UMA_DB="$scratch/cache.db"
+# Own bundle identifier: WebKit storage stays apart from the installed app.
+test_id=dev.up-me-amp.desktop.views-live-test
 fixtures=(all.json active.json active-archived.json export-a.json export-b.json amp-calls.log open-calls.log)
 cleanup() {
     pkill -f "^$bundle/Contents/MacOS/up-me-amp" >/dev/null 2>&1 || true
@@ -25,6 +27,7 @@ cleanup() {
     rm -f -- "$check" "$amp" "$open_fake" "$UMA_DB" "$UMA_DB-wal" "$UMA_DB-shm"
     for f in "${fixtures[@]}"; do rm -f -- "$scratch/$f"; done
     rmdir -- "$scratch" 2>/dev/null || true
+    rm -rf -- "$HOME/Library/WebKit/$test_id" "$HOME/Library/Caches/$test_id"
 }
 trap cleanup EXIT INT TERM
 
@@ -58,6 +61,7 @@ UMA_AMP_BIN="$amp" target/release/uma sync
 cargo build --locked --release -p up-me-amp --features test-seam --target-dir "$PWD/target/test-seam"
 mkdir -p "$bundle/Contents/MacOS"
 cp app/Info.plist "$bundle/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $test_id" "$bundle/Contents/Info.plist"
 cp target/test-seam/release/up-me-amp "$bundle/Contents/MacOS/up-me-amp"
 codesign --sign - --force "$bundle"
 /usr/bin/swiftc tests/views-live.swift -o "$check"

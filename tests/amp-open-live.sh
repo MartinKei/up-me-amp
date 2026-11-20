@@ -15,6 +15,8 @@ scratch=$(cd "$(mktemp -d)" && pwd -P)
 bundle="$scratch/up-me-amp.app"
 check="$scratch/amp-open-live"
 export UMA_DB="$scratch/cache.db"
+# Own bundle identifier: WebKit storage stays apart from the installed app.
+test_id=dev.up-me-amp.desktop.amp-open-live-test
 cleanup() {
     pkill -f "^$bundle/Contents/MacOS/up-me-amp" >/dev/null 2>&1 || true
     sleep 0.5
@@ -22,6 +24,7 @@ cleanup() {
     rm -rf -- "$bundle"
     rm -f -- "$check" "$UMA_DB" "$UMA_DB-wal" "$UMA_DB-shm"
     rmdir -- "$scratch" 2>/dev/null || true
+    rm -rf -- "$HOME/Library/WebKit/$test_id" "$HOME/Library/Caches/$test_id"
 }
 trap cleanup EXIT INT TERM
 
@@ -49,6 +52,7 @@ mapfile -t picks < <(sqlite3 -separator $'\x1f' "$UMA_DB" \
 cargo build --locked --release -p up-me-amp --features test-seam --target-dir "$PWD/target/test-seam"
 mkdir -p "$bundle/Contents/MacOS"
 cp app/Info.plist "$bundle/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $test_id" "$bundle/Contents/Info.plist"
 cp target/test-seam/release/up-me-amp "$bundle/Contents/MacOS/up-me-amp"
 codesign --sign - --force "$bundle"
 /usr/bin/swiftc tests/amp-open-live.swift -o "$check"

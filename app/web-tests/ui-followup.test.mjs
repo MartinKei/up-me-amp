@@ -1,17 +1,17 @@
-// UI follow-up: graph order and labels, shared charcoal palette, sync indicator,
+// UI follow-up: graph order, shared charcoal palette, sync indicator,
 // Mine/All ownership filter. Deterministic fixtures only.
 // Run: node --test app/web-tests/ui-followup.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { graphModel, shortLabel } from "../web/graph-model.mjs";
+import { graphModel } from "../web/graph-model.mjs";
 import { ownedThreads } from "../web/model.mjs";
 
 const web = (f) => readFileSync(new URL(`../web/${f}`, import.meta.url), "utf8");
 const t = (id, updated_at, extra = {}) => ({ id, title: `Title ${id}`, archived: false, parent_id: null, agent_state: "idle", updated_at, ...extra });
 
-// ---- Graph order: newest at top (largest y in Sigma's y-up space), ties by ID ----
-test("graph rows: newest updated_at at the top, oldest at the bottom, ties by ID", () => {
+// ---- Graph order: newest at the top, one row per card, ties by ID ----
+test("graph rows: newest updated_at at the top, a child right after its parent, ties by ID", () => {
   const threads = [
     t("T-old", "2026-01-01T00:00:00.000Z"),
     t("T-new", "2026-03-01T00:00:00.000Z"),
@@ -19,34 +19,24 @@ test("graph rows: newest updated_at at the top, oldest at the bottom, ties by ID
     t("T-tie-a", "2026-02-01T00:00:00.000Z", { parent_id: "T-new" }),
   ];
   const m = graphModel(threads, []);
-  const topToBottom = [...m.nodes].sort((a, b) => b.y - a.y).map((n) => n.id);
+  const topToBottom = [...m.nodes].sort((a, b) => a.row - b.row).map((n) => n.id);
   assert.deepEqual(topToBottom, ["T-new", "T-tie-a", "T-tie-b", "T-old"]);
-  assert.equal(new Set(m.nodes.map((n) => n.y)).size, 4, "one row per thread: labels cannot share a row");
+  assert.equal(new Set(m.nodes.map((n) => n.row)).size, 4, "one row per card: cards cannot overlap");
 });
 
 test("graph order is deterministic for any input order", () => {
   const threads = [t("T-c", "2026-01-02T00:00:00.000Z"), t("T-a", "2026-01-02T00:00:00.000Z"), t("T-b", "2026-01-03T00:00:00.000Z")];
-  const pos = (list) => graphModel(list, []).nodes.map((n) => `${n.id}:${n.x},${n.y}`).sort();
+  const pos = (list) => graphModel(list, []).nodes.map((n) => `${n.id}:${n.depth},${n.row}`).sort();
   assert.deepEqual(pos(threads), pos([...threads].reverse()));
 });
 
-test("graph rows have meaningful spacing, and depth still follows the links", () => {
+test("a child is in the lane right of its parent, and link types are kept", () => {
   const m = graphModel([t("T-p", "2026-01-01T00:00:00.000Z"), t("T-c", "2026-01-02T00:00:00.000Z", { parent_id: "T-p" })], []);
   const p = m.nodes.find((n) => n.id === "T-p");
   const c = m.nodes.find((n) => n.id === "T-c");
-  assert.ok(c.x > p.x, "child right of its parent");
-  assert.ok(Math.abs(c.y - p.y) >= 1, "row spacing");
+  assert.equal(c.depth, p.depth + 1, "child right of its parent");
+  assert.equal(c.row, p.row + 1, "child right after its parent");
   assert.deepEqual(m.edges.map((e) => e.kind), ["amp"], "link types are kept");
-});
-
-test("graph labels are short; the full title stays available", () => {
-  const long = "WKW-3116: Implement batch-processing Huey queue and queue tracking for everything";
-  assert.equal(shortLabel(long).length <= 32, true);
-  assert.ok(shortLabel(long).endsWith("…"));
-  assert.equal(shortLabel("Short title"), "Short title");
-  const m = graphModel([t("T-l", "2026-01-01T00:00:00.000Z", { title: long })], []);
-  assert.equal(m.nodes[0].label, shortLabel(long));
-  assert.equal(m.nodes[0].fullLabel, long);
 });
 
 // ---- Shared softened charcoal palette ----
@@ -81,35 +71,14 @@ test("palette: readable contrast for text and muted accents", () => {
   }
 });
 
-test("the graph uses the shared palette: no own colors and no light canvas", () => {
+test("the graph uses the shared palette: no own colors in graph.mjs, the canvas on --bg", () => {
   const graph = web("graph.mjs");
-  assert.doesNotMatch(graph, /#[0-9a-fA-F]{3,8}\b/, "graph.mjs reads colors from CSS tokens");
-  assert.match(graph, /getPropertyValue\(/);
+  assert.doesNotMatch(graph, /#[0-9a-fA-F]{3,8}\b/, "graph.mjs takes colors from the CSS tokens");
   const css = web("shell.css");
-  const canvas = css.match(/\.graph-canvas\s*\{([^}]*)\}/)[1];
-  assert.match(canvas, /background:\s*var\(--bg\)/);
+  const scroll = css.match(/\.graph-scroll\s*\{([^}]*)\}/)[1];
+  assert.match(scroll, /background:\s*var\(--bg\)/);
   // The color value white, not the white-space property.
   assert.doesNotMatch(css, /#e9ebf0|#fff\b|#ffffff|:\s*white\b/i);
-});
-
-test("graph styles extend Sigma's default node style instead of replacing it", () => {
-  // Sigma 4 uses `styles.nodes ?? DEFAULT_STYLES.nodes`: an own `nodes` object replaces the
-  // mapping of the color, size, and label attributes unless it spreads the defaults.
-  const graph = web("graph.mjs");
-  const nodes = graph.match(/styles:\s*\{\s*nodes:\s*\{([^}]*)\}/);
-  assert.ok(nodes, "styles.nodes");
-  assert.match(nodes[1], /\.\.\.\s*[\w.]*DEFAULT_STYLES\.nodes/);
-});
-
-test("Sigma 4 settings are nested under settings, so the screen-size nodes apply", () => {
-  // Sigma 4 options are { settings, styles, ... }; top-level setting keys are ignored.
-  const graph = web("graph.mjs");
-  const settings = graph.match(/settings:\s*\{([^}]*)\}/);
-  assert.ok(settings, "options.settings");
-  assert.match(settings[1], /itemSizesReference:\s*"screen"/);
-  assert.match(settings[1], /zoomToSizeRatioFunction/);
-  const call = graph.match(/new Sigma\(graph, canvas, \{([\s\S]*?)\n  \}\);/)[1];
-  assert.doesNotMatch(call.replace(/settings:\s*\{[^}]*\}/, ""), /itemSizesReference|renderEdgeLabels|labelRenderedSizeThreshold/);
 });
 
 test("the native window background equals --bg, so the shell shows no color flash", () => {

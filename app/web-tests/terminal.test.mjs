@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { terminalMessage } from "../web/model.mjs";
+import { menuItems, terminalMessage } from "../web/model.mjs";
 
 const web = (f) => readFileSync(new URL(`../web/${f}`, import.meta.url), "utf8");
 
@@ -21,8 +21,9 @@ test("a new managed worktree explains committed files and the parent workspace",
   assert.match(text, /parent repository workspace/);
 });
 
-test("the detail panel has an Open terminal action wired to the IPC command", () => {
-  assert.match(web("index.html"), /<button id="action-terminal" type="button">Open terminal<\/button>/);
+test("Open terminal is a row action wired to the IPC command (the bottom bar is gone)", () => {
+  const items = menuItems({ id: "T-1", archived: false, agent_state: "idle", cwd: "/w" }, { busy: false });
+  assert.ok(items.some((i) => i.id === "terminal" && i.label === "Open terminal"));
   const app = web("app.js");
   assert.match(app, /"open_terminal"/);
   assert.match(app, /terminalMessage/);

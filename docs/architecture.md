@@ -90,6 +90,11 @@ The graph uses two sources of relations:
 1. `threads.parent_id`, which Amp sets.
 2. `links`, which up-me-amp writes for its own forks.
 
+Each thread has at most one primary parent: the Amp parent, else the local parent with the
+smallest thread ID. The primary parents give the tree layout and the arrow keys. A primary
+parent that closes a cycle is rejected, and the thread becomes a root. All other relations
+stay visible as secondary links.
+
 ## 6. Sync
 
 The phase 1 sync is **polling**. It is not a real-time stream. A change is visible only after the next poll.
@@ -244,9 +249,9 @@ Run `bash tests/launchd-smoke.sh` from a macOS GUI session to test the lifecycle
 - The app starts at login and stays in the menu bar.
 - A global hotkey and a Dock click show the window. Closing the window hides it.
 - The window is visible from the start and has a native background color. The app does not wait for the frontend before it shows the window.
-- The frontend uses Svelte or Solid. The first view is in the bundle. The app loads the graph library only when you open the graph view.
+- The frontend is plain ES modules without a framework. The first view is in the bundle. The app loads the graph module only when you open the graph view.
 - The frontend asks the Rust backend for a SQLite snapshot after it renders the empty shell.
-- Views: tree, graph (Sigma.js), and archive.
+- Views: tree, graph (HTML cards and SVG connectors, no third-party library), and archive.
 
 ## 11. Phases
 
@@ -255,6 +260,7 @@ Run `bash tests/launchd-smoke.sh` from a macOS GUI session to test the lifecycle
 | 1 | Cargo workspace, SQLite schema, polling sync through the `amp` CLI, `uma ls`, `uma get`, `uma sync --watch` | Accepted |
 | 2 | CLI data source, hooks, launchd agent (REST and SSE need access that is not generally available) | Accepted |
 | 3 | Tauri 2 app: native shell, menu bar, tree, archive, Open in Amp | Accepted |
+| UI | Table and menu, Settings, graph with HTML cards and no third-party graph library | See [README.md](README.md) |
 | 4 | Graph, Fork, Spawn from thread (live-verified on the operator's runner), Mine/All, Open terminal with herdr worktrees | Accepted |
 | Final | End-to-end acceptance gate `bash tests/acceptance.sh` | See [README.md](README.md) |
 

@@ -1,5 +1,5 @@
-// Graph mount controller: deterministic regression for a pending vendor load.
-// The fake renderer module resolves its library load only when the test says so.
+// Graph mount controller: deterministic regression for a pending module load.
+// The fake renderer module resolves its dynamic import only when the test says so.
 // Run: node --test app/web-tests/graph-controller.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,10 +9,9 @@ const snap = (n) => ({ threads: [{ id: `T-${n}` }], links: [], error: null });
 
 function setup() {
   let release;
-  const libsLoaded = new Promise((r) => (release = r));
+  const loaded = new Promise((r) => (release = r));
   const calls = { mounts: [], updates: [], kills: 0, errors: [] };
   const fakeModule = {
-    loadLibraries: () => libsLoaded,
     mountGraph(host, snapshot) {
       calls.mounts.push({ host, snapshot });
       return { update: (s) => calls.updates.push(s), kill: () => calls.kills++ };
@@ -20,7 +19,7 @@ function setup() {
   };
   const ui = { view: "graph", snapshot: snap(1) };
   const controller = createGraphController({
-    load: async () => fakeModule,
+    load: () => loaded.then(() => fakeModule),
     host: () => "graph-host",
     view: () => ui.view,
     snapshot: () => ui.snapshot,
@@ -30,7 +29,7 @@ function setup() {
   return { controller, ui, calls, release };
 }
 
-test("leaving the Graph tab while the libraries load mounts nothing", async () => {
+test("leaving the Graph tab while the module loads mounts nothing", async () => {
   const { controller, ui, calls, release } = setup();
   const pending = controller.render();
   ui.view = "tree";
@@ -41,7 +40,7 @@ test("leaving the Graph tab while the libraries load mounts nothing", async () =
   assert.equal(controller.mounted(), false);
 });
 
-test("a snapshot that changes while the libraries load is the one that mounts", async () => {
+test("a snapshot that changes while the module loads is the one that mounts", async () => {
   const { controller, ui, calls, release } = setup();
   const pending = controller.render();
   ui.snapshot = snap(2);
@@ -52,7 +51,7 @@ test("a snapshot that changes while the libraries load is the one that mounts", 
   assert.equal(controller.mounted(), true);
 });
 
-test("leaving and returning while the libraries load mounts once, with the latest snapshot", async () => {
+test("leaving and returning while the module loads mounts once, with the latest snapshot", async () => {
   const { controller, ui, calls, release } = setup();
   const pending = controller.render();
   ui.view = "tree";

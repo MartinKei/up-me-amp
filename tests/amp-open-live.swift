@@ -96,20 +96,10 @@ func press(_ needle: String, _ role: String, _ name: String) {
     guard until(15, { find(needle, role) != nil }), let e = find(needle, role) else { fail("No \(name) in the up-me-amp app") }
     guard AXUIElementPerformAction(e, kAXPressAction as CFString) == .success else { fail("AXPress failed: \(name)") }
 }
-func select(_ key: String) {
-    // A row toggles: press it only when it is not selected yet.
-    guard until(15, { find(titles[key]!, rowRole) != nil }) else { fail("No row for thread \(key)") }
-    let row = find(titles[key]!, rowRole)!
-    if (attr(row, kAXValueAttribute) as NSNumber?)?.intValue != 1 {
-        press(titles[key]!, rowRole, "row \(key)")
-    }
-}
-
 /// Opens thread `key` through the production route and waits until Amp shows it.
 func openAndObserve(_ key: String, phase: String) {
-    select(key)
     let start = now()
-    press("Open in Amp", kAXButtonRole as String, "Open in Amp button")
+    press("Open \(titles[key]!) in Amp", kAXButtonRole as String, "Open in Amp button of thread \(key)")
     let shown = until(45) { ampTitle() == titles[key] }
     let ms = now() - start
     let actual = ampTitle()
