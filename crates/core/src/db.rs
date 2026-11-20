@@ -149,8 +149,8 @@ pub fn add_event(
     conn: &Connection,
     id: &str,
     field: &str,
-    old: Option<String>,
-    new: Option<String>,
+    old: Option<&str>,
+    new: Option<&str>,
     now: &str,
 ) -> Result<()> {
     conn.execute(

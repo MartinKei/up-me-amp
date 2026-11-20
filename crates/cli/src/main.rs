@@ -1,5 +1,9 @@
+mod hooks;
+mod launchd;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use std::path::PathBuf;
 use std::time::Duration;
 use uma_core::{amp::Amp, db, sync};
 
@@ -35,6 +39,29 @@ enum Cmd {
         /// Seconds between two passes in --watch mode
         #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..))]
         interval: u64,
+        /// Run hooks from this trusted TOML file after each commit
+        #[arg(long)]
+        hooks: Option<PathBuf>,
+    },
+    /// Generate a macOS LaunchAgent plist without loading it
+    Launchd {
+        #[command(subcommand)]
+        cmd: LaunchdCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum LaunchdCmd {
+    /// Write the plist to stdout
+    Plist {
+        #[arg(long, default_value = "dev.up-me-amp.sync")]
+        label: String,
+        #[arg(long)]
+        amp_bin: PathBuf,
+        #[arg(long)]
+        log: PathBuf,
+        #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..))]
+        interval: u64,
     },
 }
 
@@ -42,6 +69,17 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let path = db::db_path()?;
     match cli.cmd {
+        Cmd::Launchd {
+            cmd:
+                LaunchdCmd::Plist {
+                    label,
+                    amp_bin,
+                    log,
+                    interval,
+                },
+        } => {
+            launchd::write_plist(&label, &amp_bin, &path, &log, interval)?;
+        }
         Cmd::Ls {
             archived,
             all,
@@ -67,11 +105,22 @@ fn main() -> Result<()> {
                 None => anyhow::bail!("thread {id} is not in the database"),
             }
         }
-        Cmd::Sync { watch, interval } => {
+        Cmd::Sync {
+            watch,
+            interval,
+            hooks,
+        } => {
+            let hooks = hooks.as_deref().map(hooks::Hooks::load).transpose()?;
             let amp = Amp::from_env()?;
             let mut conn = db::open_writable(&path)?;
             loop {
-                match sync::sync(&mut conn, &amp) {
+                let result = match &hooks {
+                    Some(hooks) => {
+                        sync::sync_with_events(&mut conn, &amp, |event| hooks.dispatch(event))
+                    }
+                    None => sync::sync(&mut conn, &amp),
+                };
+                match result {
                     Ok(r) => eprintln!(
                         "synced {} threads, exported {}, {} events",
                         r.total, r.exported, r.events

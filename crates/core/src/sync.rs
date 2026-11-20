@@ -14,6 +14,13 @@ pub struct Report {
     pub events: usize,
 }
 
+pub struct Event {
+    pub thread: Thread,
+    pub field: &'static str,
+    pub old: Option<String>,
+    pub new: Option<String>,
+}
+
 fn now_ms() -> String {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -24,6 +31,24 @@ fn now_ms() -> String {
 
 /// One sync pass. On any error, the transaction rolls back and the database stays unchanged.
 pub fn sync(conn: &mut Connection, amp: &Amp) -> Result<Report> {
+    run(conn, amp, None)
+}
+
+/// Call `on_event` for each change only after the transaction commits.
+pub fn sync_with_events(
+    conn: &mut Connection,
+    amp: &Amp,
+    mut on_event: impl FnMut(&Event),
+) -> Result<Report> {
+    run(conn, amp, Some(&mut on_event))
+}
+
+fn run(
+    conn: &mut Connection,
+    amp: &Amp,
+    on_event: Option<&mut dyn FnMut(&Event)>,
+) -> Result<Report> {
+    let mut events = Vec::new();
     // IMMEDIATE takes the write lock before the data collection, so two passes
     // cannot interleave and commit stale observations. WAL readers stay available.
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -95,8 +120,16 @@ pub fn sync(conn: &mut Connection, amp: &Amp) -> Result<Report> {
             ];
             for (field, a, b) in changes {
                 if a != b {
-                    db::add_event(&tx, &new.id, field, a, b, &now)?;
+                    db::add_event(&tx, &new.id, field, a.as_deref(), b.as_deref(), &now)?;
                     report.events += 1;
+                    if on_event.is_some() {
+                        events.push(Event {
+                            thread: new.clone(),
+                            field,
+                            old: a,
+                            new: b,
+                        });
+                    }
                 }
             }
         }
@@ -104,5 +137,10 @@ pub fn sync(conn: &mut Connection, amp: &Amp) -> Result<Report> {
     }
     // Rows that Amp did not return stay unchanged. The sync never deletes rows.
     tx.commit()?;
+    if let Some(dispatch) = on_event {
+        for event in &events {
+            dispatch(event);
+        }
+    }
     Ok(report)
 }

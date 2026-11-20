@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>up-me-amp</title>
+    <link rel="stylesheet" href="shell.css">
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>up-me-amp</h1>
+      <nav role="tablist" aria-label="Views">
+        <button type="button" role="tab" data-view="tree" aria-selected="true">Threads</button>
+        <button type="button" role="tab" data-view="archive" aria-selected="false">Archive</button>
+      </nav>
+      <input id="search" type="search" placeholder="Filter  /" aria-label="Filter threads" autocomplete="off">
+      <button id="sync" type="button">Sync</button>
+    </header>
+    <main id="list" aria-label="Threads"></main>
+    <section id="detail" hidden aria-label="Selected thread">
+      <div class="detail-text">
+        <strong id="detail-title"></strong>
+        <span id="detail-meta"></span>
+      </div>
+      <button id="action-open" type="button">Open in Amp</button>
+      <button id="action-archive" type="button">Archive</button>
+    </section>
+    <footer id="status" role="status" aria-live="polite"></footer>
+  </body>
+</html>

@@ -117,7 +117,11 @@ Rules:
 - `uma sync --watch` logs a failure and retries after the interval. The interval must be positive. The default is 60 seconds.
 - Cost: one export for each active thread, one after the other. On the live account, one pass takes about 14 s for 17 active threads.
 
-**Phase 2:** the SSE stream `GET /api/v2/workspace/threads/events` gives fast updates. The stream closes after about 60 seconds, so the client must connect again. A full poll at the configured interval corrects missed events.
+**Phase 2 data source:** keep the Amp CLI as the data source. The [Amp External API reference](https://ampcode.com/api/external) requires OAuth with `amp.api:threads.meta:read` for list, metadata, and SSE. SSE requires a Sign in with Amp token. Amp restricts access to that experimental feature.
+
+The read-only probe returned HTTP 401 for workspace list, thread metadata, and SSE without an External API token. No approved token was available. This result proves that unsigned requests fail. It does not test an approved token. Do not enable REST or SSE on this evidence.
+
+Run `bash tests/phase2-cli-fallback.sh` to repeat the unsigned probe and verify two live CLI syncs in a temporary database. To test an approved token, supply it through `UMA_AMP_ACCESS_TOKEN` and run `python3 tests/probe-amp-api.py`. Do not put the token on the command line. Use an account with a thread in the supported 24-hour list window. The probe prints endpoint results only. It does not write a database. Exit 0 means all three checks passed. Exit 77 means Amp denied access. Exit 1 means the probe could not verify access.
 
 ## 7. Thread actions
 
@@ -187,7 +191,9 @@ amp threads continue <parent-id> -x "Create a new thread for this task: <task>. 
 
 ## 9. Hooks (phase 2)
 
-The sync starts each matching script after it writes an `events` row. The script gets these environment variables:
+Hooks are off unless you pass `--hooks <path>` to `uma sync`. Use only a trusted TOML file. The sync runs each matching program after it commits the transaction. An initial snapshot or a rollback does not start hooks.
+
+The program receives these environment variables:
 
 - `AMP_THREAD_ID`
 - `AMP_FIELD`
@@ -195,13 +201,43 @@ The sync starts each matching script after it writes an `events` row. The script
 - `AMP_NEW`
 - `AMP_CWD`
 
-The script gets the thread JSON on stdin. An example configuration:
+The program reads the thread JSON from stdin. Missing values in `AMP_OLD`, `AMP_NEW`, and `AMP_CWD` are empty strings.
+
+Get the absolute path to Herdr with `command -v herdr`. Replace `/absolute/path/to/herdr` with that path. Set the agent target in `args`.
 
 ```toml
 [[hook]]
 on = "agent_state:running_tools->idle"
-run = "herdr agent prompt my-coordinator \"Thread $AMP_THREAD_ID is done\""
+run = "/absolute/path/to/herdr"
+args = ["agent", "prompt", "my-coordinator", "An Amp thread is idle."]
+timeout_ms = 10000
 ```
+
+Save the file as `hooks.toml`. Run `uma sync --watch --hooks ./hooks.toml`.
+
+The `on` field matches one exact `field:old->new` change. The sync passes `args` as literal arguments and does not run a shell. To use thread data in a message, use a trusted script. Do not evaluate thread values as commands.
+
+Hooks run in configuration order for each event. The default timeout is 10 seconds. After a timeout or error, the sync logs the error and continues. The sync discards hook output. It does not retry hooks or replay events after a restart.
+
+### LaunchAgent (macOS)
+
+Run `cargo install --locked --path crates/cli` from the repository root. Sign in to Amp as the same macOS user. Confirm that `amp threads list` works.
+
+Run these commands from the user's macOS session. Do not use `sudo`. If the agent already runs, stop it before you replace its plist.
+
+```sh
+agent="$HOME/Library/LaunchAgents/dev.up-me-amp.sync.plist"
+mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+"$HOME/.cargo/bin/uma" launchd plist --amp-bin "$(command -v amp)" \
+  --log "$HOME/Library/Logs/up-me-amp-sync.log" --interval 60 > "$agent" &&
+  plutil -lint "$agent" && launchctl bootstrap "gui/$(id -u)" "$agent"
+```
+
+`uma launchd plist` writes XML to stdout. It does not install or start the agent. The plist records the absolute paths to `uma`, Amp, the database, and the log. Set `UMA_DB` to an absolute path before you generate the plist to use a different database. The agent starts at login and runs `uma sync --watch` without the app. It waits 60 seconds after each pass by default. It does not enable hooks.
+
+Use `launchctl print "gui/$(id -u)/dev.up-me-amp.sync"` to inspect the agent. Use `launchctl bootout "gui/$(id -u)/dev.up-me-amp.sync"` to stop it. Remove the plist to prevent a start at the next login.
+
+Run `bash tests/launchd-smoke.sh` from a macOS GUI session to test the lifecycle. The test uses a unique agent label, a temporary database, and a fake Amp CLI. It removes the agent after the test.
 
 ## 10. Desktop app (phase 3)
 
@@ -217,13 +253,13 @@ run = "herdr agent prompt my-coordinator \"Thread $AMP_THREAD_ID is done\""
 | Phase | Content | Status |
 |---|---|---|
 | 1 | Cargo workspace, SQLite schema, polling sync through the `amp` CLI, `uma ls`, `uma get`, `uma sync --watch`, tests with a fake `amp` | Accepted. The build, Clippy, format check, and all 22 tests pass. Not committed. |
-| 2 | REST API test, REST API and SSE as the data source, hooks, launchd agent | Not started |
+| 2 | Amp data source, hooks, launchd agent | CLI fallback, hooks, and the LaunchAgent verified. REST and SSE require approved access. |
 | 3 | Tauri 2 app: menu bar, tree view, archive view, thread actions | Not started |
 | 4 | Graph view, Fork, Spawn from thread, herdr open script | Not started |
 
 ## 12. Open questions
 
-1. Does an Amp API key work with `/api/v2/.../metadata` and with the SSE stream? The SSE stream needs a "Sign in with Amp" token. Phase 2 tests this. Phase 1 uses no credentials.
+1. Can this project get approved Sign in with Amp access for the External API? If it can, run the read-only probe in section 6.
 2. What are the rate limits of the REST API?
 3. Does `open -a Amp` also show the correct thread when Amp is closed before the command runs?
 4. Can the Amp agent read the parent thread when the first prompt contains only its URL? Test this with the first fork.

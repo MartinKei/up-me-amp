@@ -1,0 +1,27 @@
+[package]
+name = "up-me-amp"
+version = "0.1.0"
+edition = "2024"
+
+[build-dependencies]
+tauri-build = "2.7"
+
+[dependencies]
+global-hotkey = "0.8"
+libc = "0.2"
+tauri = { version = "2.12", features = ["tray-icon", "custom-protocol", "image-png"] }
+objc2 = "0.6.5"
+anyhow = "1.0.104"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+uma-core = { version = "0.1.0", path = "../crates/core" }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }
+
+[features]
+# Test-only regression seam (UMA_SHELL_NO_ACTIVATE, SIGUSR1 show). Never in release bundles.
+test-seam = []
+
+[dev-dependencies]
+tauri = { version = "2.12", features = ["test"] }
+tempfile = "3"

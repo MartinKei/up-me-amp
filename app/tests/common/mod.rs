@@ -1,0 +1,166 @@
+#![allow(dead_code)]
+//! Fake `amp` and fake `open` programs, and a mock Tauri app with the real commands.
+use serde_json::{Value, json};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+use tauri::{App, WebviewWindow};
+use tempfile::TempDir;
+use uma_core::amp::Amp;
+use up_me_amp::commands::{self, Config};
+
+pub const A: &str = "T-aaaa0001-0000-0000-0000-000000000001";
+pub const B: &str = "T-bbbb0002-0000-0000-0000-000000000002";
+pub const Z: &str = "T-ffff0003-0000-0000-0000-000000000003";
+pub const T1: &str = "2026-01-01T00:00:00.000Z";
+
+pub struct Env {
+    pub dir: TempDir,
+    pub amp: PathBuf,
+    pub open: PathBuf,
+    pub db: PathBuf,
+}
+
+fn script(path: &Path, body: &str) {
+    fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+impl Env {
+    pub fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let d = dir.path().display().to_string();
+        let amp = dir.path().join("amp");
+        // Each call: log the argv, serve the fixture named by the args, then run an
+        // optional `.then` script that changes the fixtures (archive state).
+        script(
+            &amp,
+            &format!(
+                r#"d='{d}'
+key=$(printf '%s_' "$@")
+printf '%s\n' "$key" >> "$d/amp-calls.log"
+if [ -f "$d/$key.out" ]; then cat "$d/$key.out"; else echo "no fixture: $key" >&2; exit 3; fi
+if [ -f "$d/$key.then" ]; then sh "$d/$key.then"; fi
+"#
+            ),
+        );
+        let open = dir.path().join("open");
+        // One argv per call: arguments separated by a unit separator, one call per line.
+        script(
+            &open,
+            &format!(
+                "d='{d}'\n( IFS=$(printf '\\037'); printf '%s\\n' \"$*\" ) >> \"$d/open-calls.log\"\n"
+            ),
+        );
+        let db = dir.path().join("cache.db");
+        Self { dir, amp, open, db }
+    }
+
+    pub fn config(&self) -> Config {
+        Config {
+            db_path: self.db.clone(),
+            amp: Amp {
+                bin: self.amp.clone(),
+                timeout: Duration::from_secs(10),
+                page_size: 500,
+            },
+            open_bin: self.open.clone(),
+        }
+    }
+
+    fn list_key(include_archived: bool) -> String {
+        let mut k = "threads_list_--json_--limit_500_--offset_0_".to_string();
+        if include_archived {
+            k.push_str("--include-archived_");
+        }
+        k
+    }
+
+    /// Writes both list fixtures into files with the given suffix ("" = live).
+    pub fn write_lists(&self, suffix: &str, all: &[Value], active: &[Value]) {
+        for (inc, items) in [(true, all), (false, active)] {
+            let path = self
+                .dir
+                .path()
+                .join(format!("{}.out{suffix}", Self::list_key(inc)));
+            fs::write(path, serde_json::to_vec(items).unwrap()).unwrap();
+        }
+    }
+
+    pub fn write_export(&self, id: &str, state: &str, parent: Option<&str>) {
+        let body = json!({
+            "meta": { "lastKnownAgentState": { "state": state } },
+            "messages": [ { "meta": { "fromExecutorThreadID": parent } } ]
+        });
+        fs::write(
+            self.dir.path().join(format!("threads_export_{id}_.out")),
+            body.to_string(),
+        )
+        .unwrap();
+    }
+
+    /// `amp <args>` prints nothing and then copies the fixture set `suffix` to live.
+    pub fn on_call_switch_lists(&self, args: &[&str], suffix: &str) {
+        let key: String = args.iter().map(|a| format!("{a}_")).collect();
+        let d = self.dir.path().display();
+        fs::write(self.dir.path().join(format!("{key}.out")), "").unwrap();
+        let mut then = String::new();
+        for inc in [true, false] {
+            let k = Self::list_key(inc);
+            then.push_str(&format!("cp '{d}/{k}.out{suffix}' '{d}/{k}.out'\n"));
+        }
+        fs::write(self.dir.path().join(format!("{key}.then")), then).unwrap();
+    }
+
+    pub fn amp_calls(&self) -> Vec<String> {
+        fs::read_to_string(self.dir.path().join("amp-calls.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(String::from)
+            .collect()
+    }
+
+    pub fn open_calls(&self) -> Vec<Vec<String>> {
+        fs::read_to_string(self.dir.path().join("open-calls.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.split('\u{1f}').map(String::from).collect())
+            .collect()
+    }
+}
+
+pub fn item(id: &str) -> Value {
+    json!({ "id": id, "title": format!("Title {id}"), "updated": T1, "tree": "file:///work/repo", "messageCount": 1 })
+}
+
+pub fn mock_app(config: Config) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
+    let app = commands::register(mock_builder(), config)
+        .build(mock_context(noop_assets()))
+        .expect("mock app");
+    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("mock webview");
+    (app, webview)
+}
+
+pub fn invoke(
+    webview: &WebviewWindow<MockRuntime>,
+    cmd: &str,
+    body: Value,
+) -> Result<Value, Value> {
+    tauri::test::get_ipc_response(
+        webview,
+        tauri::webview::InvokeRequest {
+            cmd: cmd.into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: "tauri://localhost".parse().unwrap(),
+            body: body.into(),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.to_string(),
+        },
+    )
+    .map(|b| b.deserialize::<Value>().unwrap())
+}

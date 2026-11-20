@@ -1,0 +1,13 @@
+{
+  "productName": "up-me-amp",
+  "version": "0.1.0",
+  "identifier": "dev.up-me-amp.desktop",
+  "build": { "frontendDist": "web" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ipc: http://ipc.localhost"
+    }
+  }
+}
