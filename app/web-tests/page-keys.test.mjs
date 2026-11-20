@@ -48,7 +48,8 @@ test("wiring: the table uses the selection path and scrolls; the graph card hand
   assert.match(app, /action === "first-row"\) moveTo\(0\)/);
   assert.match(app, /action === "last-row"\) moveTo\(currentRows\.length - 1\)/);
   assert.match(app, /function moveTo\(index\) \{\s*if \(!currentRows\.length\) return;/);
-  assert.match(app, /scrollIntoView\(\{ block: "nearest" \}\)/);
+  // Scrolling is tested in a real WKWebView: bash tests/table-scroll-live.sh
+  assert.match(app, /r\.focus\(\{ preventScroll: true \}\);\s*revealRow\(r\);/);
   const graph = web("graph.mjs");
   assert.match(graph, /const ARROWS = new Set\(\["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown"\]\);/);
   assert.match(graph, /cards\.get\(id\)\?\.scrollIntoView\(\{ block: "nearest", inline: "nearest" \}\)/);

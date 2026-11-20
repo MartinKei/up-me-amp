@@ -263,18 +263,35 @@ function render() {
   $("sync-indicator").hidden = !syncing;
 }
 
+/**
+ * Scrolls the table by the smallest amount that shows `row` entirely below the sticky
+ * header; a row that is already visible does not scroll. (focus() alone does not scroll
+ * the #list scrollport.)
+ */
+function revealRow(row) {
+  const list = $("list");
+  const box = list.getBoundingClientRect();
+  const top = Math.max(box.top, list.querySelector(".row.head").getBoundingClientRect().bottom);
+  const bottom = box.top + list.clientHeight;
+  const r = row.getBoundingClientRect();
+  if (r.top < top) list.scrollTop -= top - r.top;
+  else if (r.bottom > bottom) list.scrollTop += r.bottom - bottom;
+}
+
 function select(id, { focus = false } = {}) {
   state.selected = id;
   render();
-  if (focus) $("rows").querySelector(`[data-thread-id="${CSS.escape(id)}"]`)?.focus();
+  const r = focus ? $("rows").querySelector(`[data-thread-id="${CSS.escape(id)}"]`) : null;
+  if (r) {
+    r.focus({ preventScroll: true });
+    revealRow(r);
+  }
 }
 
 /** Page Up / Page Down: the row at `index` in displayed order; an empty view does nothing. */
 function moveTo(index) {
   if (!currentRows.length) return;
-  const id = currentRows[index].thread.id;
-  select(id, { focus: true });
-  $("rows").querySelector(`[data-thread-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+  select(currentRows[index].thread.id, { focus: true });
 }
 
 function moveSelection(step) {
