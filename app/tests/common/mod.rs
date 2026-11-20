@@ -39,8 +39,12 @@ impl Env {
             &amp,
             &format!(
                 r#"d='{d}'
-key=$(printf '%s_' "$@")
+# `threads continue <id> -x <prompt>`: key by the ID only (a prompt can contain '/').
+if [ "$1" = threads ] && [ "$2" = continue ]; then key="threads_continue_$3_"; else key=$(printf '%s_' "$@"); fi
 printf '%s\n' "$key" >> "$d/amp-calls.log"
+( IFS=$(printf '\037'); printf '%s\n' "$*" ) >> "$d/amp-argv.log"
+if [ -f "$d/$key.sleep" ]; then sleep "$(cat "$d/$key.sleep")"; fi
+if [ -f "$d/$key.code" ]; then echo "fake failure" >&2; exit "$(cat "$d/$key.code")"; fi
 if [ -f "$d/$key.out" ]; then cat "$d/$key.out"; else echo "no fixture: $key" >&2; exit 3; fi
 if [ -f "$d/$key.then" ]; then sh "$d/$key.then"; fi
 "#
@@ -67,6 +71,7 @@ if [ -f "$d/$key.then" ]; then sh "$d/$key.then"; fi
                 page_size: 500,
             },
             open_bin: self.open.clone(),
+            turn_timeout: Duration::from_secs(5),
         }
     }
 
@@ -112,6 +117,40 @@ if [ -f "$d/$key.then" ]; then sh "$d/$key.then"; fi
             then.push_str(&format!("cp '{d}/{k}.out{suffix}' '{d}/{k}.out'\n"));
         }
         fs::write(self.dir.path().join(format!("{key}.then")), then).unwrap();
+    }
+
+    fn key(args: &[&str]) -> String {
+        if args.len() >= 3 && args[0] == "threads" && args[1] == "continue" {
+            return format!("threads_continue_{}_", args[2]);
+        }
+        args.iter().map(|a| format!("{a}_")).collect()
+    }
+
+    pub fn set_out(&self, args: &[&str], body: &str) {
+        fs::write(self.dir.path().join(format!("{}.out", Self::key(args))), body).unwrap();
+    }
+
+    pub fn set_code(&self, args: &[&str], code: Option<i32>) {
+        let path = self.dir.path().join(format!("{}.code", Self::key(args)));
+        match code {
+            Some(c) => fs::write(path, c.to_string()).unwrap(),
+            None => {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+
+    pub fn set_sleep(&self, args: &[&str], secs: u32) {
+        fs::write(self.dir.path().join(format!("{}.sleep", Self::key(args))), secs.to_string()).unwrap();
+    }
+
+    /// Full argv of every `amp` call, in call order.
+    pub fn amp_argv(&self) -> Vec<Vec<String>> {
+        fs::read_to_string(self.dir.path().join("amp-argv.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.split('\u{1f}').map(String::from).collect())
+            .collect()
     }
 
     pub fn amp_calls(&self) -> Vec<String> {

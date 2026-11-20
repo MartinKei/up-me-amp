@@ -12,12 +12,14 @@
       <h1>up-me-amp</h1>
       <nav role="tablist" aria-label="Views">
         <button type="button" role="tab" data-view="tree" aria-selected="true">Threads</button>
+        <button type="button" role="tab" data-view="graph" aria-selected="false">Graph</button>
         <button type="button" role="tab" data-view="archive" aria-selected="false">Archive</button>
       </nav>
       <input id="search" type="search" placeholder="Filter  /" aria-label="Filter threads" autocomplete="off">
       <button id="sync" type="button">Sync</button>
     </header>
     <main id="list" aria-label="Threads"></main>
+    <section id="graph" hidden></section>
     <section id="detail" hidden aria-label="Selected thread">
       <div class="detail-text">
         <strong id="detail-title"></strong>

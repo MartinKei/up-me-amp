@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Phase 3 views and actions: checks without GUI, without global input, and without
-# real Amp threads (fake amp, fake open, temp SQLite databases).
+# App checks (phase 3 views and actions, phase 4 graph) without GUI, without global
+# input, and without real Amp threads (fake amp, fake open, temp SQLite databases).
 # Usage: bash tests/views-noninteractive.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,8 +8,8 @@ cargo fmt -p up-me-amp -- --check
 cargo clippy --locked -p up-me-amp --all-targets -- -D warnings
 cargo clippy --locked -p up-me-amp --all-targets --features test-seam -- -D warnings
 cargo test --locked -p up-me-amp
-node --test app/web-tests/model.test.mjs
-node --check app/web/app.js
+node --test app/web-tests/model.test.mjs app/web-tests/graph-model.test.mjs app/web-tests/graph-lazy.test.mjs app/web-tests/graph-controller.test.mjs
+for f in app.js model.mjs graph.mjs graph-model.mjs graph-controller.mjs; do node --check "app/web/$f"; done
 cargo build --locked --release -p up-me-amp
 # A normal release binary must not contain the test seam.
 if strings target/release/up-me-amp | grep -q -e 'test mode ready' -e 'UMA_SHELL_NO_ACTIVATE' -e 'UMA_OPEN_BIN'; then

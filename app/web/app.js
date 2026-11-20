@@ -1,12 +1,24 @@
 // Thread views (tree and archive) and phase 3 actions. Loads after the static shell.
 // All thread data goes into the DOM through textContent only.
 import { archivedThreads, buildTree, filterTree, matches, relativeTime } from "./model.mjs";
+import { createGraphController } from "./graph-controller.mjs";
 
 const tauri = window.__TAURI__;
 const invoke = tauri.core.invoke;
 const $ = (id) => document.getElementById(id);
 
 const state = { view: "tree", snapshot: null, selected: null, query: "", busy: false };
+
+// Graph tab: its renderer module (and the graph libraries it loads) is imported only
+// on the first open of the tab.
+const graph = createGraphController({
+  load: () => import("./graph.mjs"),
+  host: () => $("graph"),
+  view: () => state.view,
+  snapshot: () => state.snapshot,
+  onSelect: (id) => select(id),
+  onError: (e) => setStatus(`Graph: ${e?.message ?? e}`, true),
+});
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -52,6 +64,7 @@ function renderList() {
     list.append(el("p", "empty detail", snap.error));
     return;
   }
+  if (state.view === "graph") return;
   if (state.view === "tree") {
     const roots = filterTree(buildTree(snap.threads, snap.links), state.query);
     const walk = (node, depth) => {
@@ -84,6 +97,10 @@ function render() {
   for (const tab of document.querySelectorAll("[data-view]")) {
     tab.setAttribute("aria-selected", String(tab.dataset.view === state.view));
   }
+  const showGraph = state.view === "graph" && !state.snapshot?.error;
+  $("list").hidden = showGraph;
+  $("graph").hidden = !showGraph;
+  graph.render();
   renderList();
   renderDetail();
   $("sync").disabled = Boolean(state.snapshot?.syncing);
