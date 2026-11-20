@@ -1,0 +1,108 @@
+//! Polling sync from the `amp` CLI into SQLite. This is not a real-time stream:
+//! a change is visible only after the next poll.
+use crate::amp::{Amp, Details};
+use crate::db::{self, Thread};
+use anyhow::{Result, bail};
+use rusqlite::{Connection, TransactionBehavior};
+use std::collections::HashSet;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Report {
+    pub total: usize,
+    pub exported: usize,
+    pub events: usize,
+}
+
+fn now_ms() -> String {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+        .to_string()
+}
+
+/// One sync pass. On any error, the transaction rolls back and the database stays unchanged.
+pub fn sync(conn: &mut Connection, amp: &Amp) -> Result<Report> {
+    // IMMEDIATE takes the write lock before the data collection, so two passes
+    // cannot interleave and commit stale observations. WAL readers stay available.
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let all = amp.list(true)?;
+    let active: HashSet<String> = amp.list(false)?.into_iter().map(|t| t.id).collect();
+    let all_ids: HashSet<&str> = all.iter().map(|t| t.id.as_str()).collect();
+    if let Some(id) = active.iter().find(|id| !all_ids.contains(id.as_str())) {
+        bail!(
+            "active thread {id} is missing from the list with --include-archived; no changes written"
+        );
+    }
+
+    let now = now_ms();
+    let mut report = Report {
+        total: all.len(),
+        ..Default::default()
+    };
+    for item in all {
+        let archived = !active.contains(&item.id);
+        let old = db::get(&tx, &item.id)?;
+        // `updated` is not a state revision: export every active thread on each pass.
+        // Export an archived thread only on first sight, changed `updated`, or archive transition.
+        let export = match &old {
+            None => true,
+            Some(o) => !archived || o.updated_at != item.updated || !o.archived,
+        };
+        let details = match (&old, export) {
+            (_, true) => {
+                report.exported += 1;
+                amp.details(&item.id)?
+            }
+            (Some(o), false) => Details {
+                agent_state: o.agent_state.clone(),
+                waiting_on_input: o.waiting_on_input,
+                status_text: o.status_text.clone(),
+                parent_id: o.parent_id.clone(),
+            },
+            (None, false) => unreachable!(),
+        };
+        let new = Thread {
+            cwd: item.tree.as_deref().and_then(crate::amp::tree_to_cwd),
+            id: item.id,
+            title: item.title,
+            archived,
+            agent_state: details.agent_state,
+            waiting_on_input: details.waiting_on_input,
+            status_text: details.status_text,
+            parent_id: details.parent_id,
+            message_count: item.message_count,
+            updated_at: item.updated,
+        };
+        if let Some(o) = &old {
+            let changes = [
+                (
+                    "agent_state",
+                    o.agent_state.clone(),
+                    new.agent_state.clone(),
+                ),
+                (
+                    "archived",
+                    Some(o.archived.to_string()),
+                    Some(new.archived.to_string()),
+                ),
+                (
+                    "waiting_on_input",
+                    Some(o.waiting_on_input.to_string()),
+                    Some(new.waiting_on_input.to_string()),
+                ),
+            ];
+            for (field, a, b) in changes {
+                if a != b {
+                    db::add_event(&tx, &new.id, field, a, b, &now)?;
+                    report.events += 1;
+                }
+            }
+        }
+        db::upsert(&tx, &new, &now)?;
+    }
+    // Rows that Amp did not return stay unchanged. The sync never deletes rows.
+    tx.commit()?;
+    Ok(report)
+}
