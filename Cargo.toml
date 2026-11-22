@@ -2,3 +2,8 @@
 resolver = "2"
 members = ["crates/core", "crates/cli", "app"]
 default-members = ["crates/core", "crates/cli"]
+
+[workspace.package]
+# The source is GPL-2.0-or-later; the macOS binaries are distributed under GPL-3.0 terms
+# (they link the Apache-2.0 crates tao and dpi). See README.md, "License".
+license = "GPL-2.0-or-later"

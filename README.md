@@ -302,6 +302,25 @@ yourself (`~/.local/bin/uma` if `~/.local/bin` is not in your `PATH`).
   is not generally available. The data comes from the `amp` CLI only, so changes appear
   after the next sync, not at once.
 
+## Release
+
+`bash release/dist-macos.sh` builds the local release for Apple Silicon into `dist/` (ignored
+by Git): the app and `uma` with an ad-hoc signature (not notarized), the corresponding source
+archive (with every crate vendored; the binaries are built from exactly this source), and
+`SHA256SUMS`. `bash tests/dist-check.sh` checks the result: checksums, licenses and notices,
+arm64 files with valid signatures, no machine paths. With `DIST_BUILD_SOURCE=1` it also builds
+the source archive offline. Nothing is installed.
+
+## License
+
+The up-me-amp source is licensed under the GNU General Public License, version 2 or (at your
+option) any later version: see `LICENSE` (GPL-2.0-or-later).
+
+The macOS binaries also contain Apache-2.0 code (the crates `tao` and `dpi`), which is not
+compatible with GPL version 2. So the binaries are distributed under the terms of the GNU GPL
+version 3: see `COPYING`. Each binary archive includes `THIRD-PARTY-NOTICES.txt` with the
+licenses of all included crates, and the matching source archive is published with it.
+
 ## More information
 
 - [User guide, limitations, and test commands](docs/README.md)

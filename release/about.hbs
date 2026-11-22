@@ -1,0 +1,18 @@
+Licenses of the software in the up-me-amp macOS binaries
+=========================================================
+
+The up-me-amp binaries contain the Rust crates below: up-me-amp's own crates (uma, uma-core,
+up-me-amp; GPL-2.0-or-later) and third-party crates. Each crate keeps its own license; the
+full license texts follow. The complete source of every crate is in the up-me-amp source
+archive (vendor/).
+
+{{#each licenses}}
+--------------------------------------------------------------------------------
+{{{name}}} ({{id}})
+Used by:
+{{#each used_by}}  - {{crate.name}} {{crate.version}}
+{{/each}}
+--------------------------------------------------------------------------------
+{{{text}}}
+
+{{/each}}
