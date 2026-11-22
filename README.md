@@ -1,8 +1,16 @@
 # up-me-amp
 
+<p align="center">
+  <img src="app/icon/up-me-amp-icon.png" width="128" alt="The up-me-amp app icon: the word uma on a dark blue rounded square">
+</p>
+
 up-me-amp is a macOS helper for [Amp](https://ampcode.com/). It keeps a local copy of the
 Amp threads that the signed-in `amp` CLI can see, in a SQLite cache. A desktop app and a command-line tool (`uma`) read that cache,
 so they show your threads at once, without a call to Amp.
+
+<p align="center">
+  <img src="docs/assets/up-me-amp-dark.png" alt="up-me-amp in dark mode: the Threads table with nested threads and their status, folder, and update time (sample data)">
+</p>
 
 ## Features
 
