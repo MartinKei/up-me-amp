@@ -127,7 +127,9 @@ pub fn register<R: Runtime>(builder: Builder<R>, config: Config) -> Builder<R> {
             set_archived,
             fork,
             spawn_from,
-            open_terminal
+            open_terminal,
+            herdr_match,
+            find_in_herdr
         ])
 }
 
@@ -537,6 +539,57 @@ fn route(route: &'static str, workspace_id: Option<String>, path: Option<&Path>)
         workspace_id,
         path: path.map(|p| p.display().to_string()),
     }
+}
+
+// ---- Find in Herdr ----
+
+/// The live panes for `id`: the server runs and is compatible, then `agent list`.
+fn herdr_panes(cfg: &Config, id: &str) -> anyhow::Result<(PathBuf, Vec<actions::HerdrPane>)> {
+    use anyhow::Context;
+    let bin = cfg.herdr_bin.clone().context("herdr is not installed")?;
+    let session = cfg.herdr_session.as_deref();
+    anyhow::ensure!(
+        actions::herdr_healthy(&bin, session),
+        "the herdr server does not run or is not compatible"
+    );
+    let panes = actions::herdr_amp_panes(&bin, session, id)?;
+    Ok((bin, panes))
+}
+
+/// Whether a live local Herdr pane shows exactly this thread now (for the menu). Every
+/// failure is "no".
+#[tauri::command]
+pub async fn herdr_match(config: State<'_, Config>, id: String) -> Result<bool, String> {
+    if !actions::valid_thread_id(&id) {
+        return Ok(false);
+    }
+    let cfg = config.inner().clone();
+    blocking(move || Ok(herdr_panes(&cfg, &id).is_ok_and(|(_, panes)| !panes.is_empty()))).await
+}
+
+#[derive(Serialize)]
+pub struct FindResult {
+    pub pane_id: String,
+}
+
+/// Find in Herdr: checks again at the click, then focuses the matching pane (the focused
+/// match first, then the lowest pane ID). It never creates a pane or sends input.
+#[tauri::command]
+pub async fn find_in_herdr(config: State<'_, Config>, id: String) -> Result<FindResult, String> {
+    cached_thread(&config, &id)?;
+    let cfg = config.inner().clone();
+    blocking(move || {
+        let (bin, panes) = herdr_panes(&cfg, &id)?;
+        let pane = panes
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("no live Herdr pane shows this thread now"))?;
+        actions::herdr_focus_agent(&bin, cfg.herdr_session.as_deref(), &pane.pane_id)?;
+        Ok(FindResult {
+            pane_id: pane.pane_id,
+        })
+    })
+    .await
 }
 
 /// Opens the thread folder.

@@ -74,6 +74,8 @@ case "$1 $2" in
   "worktree list") [ -f "$d/worktrees.code" ] && {{ echo '{{"error":{{"code":"x","message":"fake list failure"}}}}'; exit "$(cat "$d/worktrees.code")"; }}; cat "$d/worktrees.json" ;;
   "worktree open") echo '{{"result":{{"type":"worktree_opened"}}}}' ;;
   "workspace focus") echo '{{"result":{{"type":"ok"}}}}' ;;
+  "agent list") [ -f "$d/agents.code" ] && exit "$(cat "$d/agents.code")"; cat "$d/agents.json" ;;
+  "agent focus") [ -f "$d/focus.code" ] && {{ echo '{{"error":{{"code":"agent_not_found","message":"fake"}}}}'; exit "$(cat "$d/focus.code")"; }}; echo '{{"result":{{"type":"ok"}}}}' ;;
   "worktree create")
     [ -f "$d/create.sleep" ] && sleep "$(cat "$d/create.sleep")"
     path=""; prev=""; for a in "$@"; do [ "$prev" = --path ] && path="$a"; prev="$a"; done

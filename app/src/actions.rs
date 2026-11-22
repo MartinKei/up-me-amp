@@ -226,6 +226,55 @@ pub fn herdr_healthy(bin: &Path, session: Option<&str>) -> bool {
         .is_some_and(|v| v["running"] == true && v["compatible"] == true)
 }
 
+// ---- Find in Herdr ----
+
+/// The Herdr pane token that the opt-in Amp plugin (integrations/amp) reports, with a short
+/// TTL, for the thread that the Amp TUI in that pane shows.
+pub const AMP_THREAD_TOKEN: &str = "amp_thread";
+
+/// A live Herdr pane whose Amp agent reports a thread.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HerdrPane {
+    pub pane_id: String,
+    pub focused: bool,
+}
+
+/// The panes in `herdr agent list` output whose agent is Amp, that have a workspace terminal,
+/// and whose `amp_thread` token is exactly `thread`: the focused pane first, then by pane ID. Nothing is guessed from
+/// folders, titles, or process arguments.
+pub fn amp_panes_in(agent_list: &str, thread: &str) -> Result<Vec<HerdrPane>> {
+    let v: serde_json::Value =
+        serde_json::from_str(agent_list).context("herdr agent list printed no JSON")?;
+    let agents = v["result"]["agents"]
+        .as_array()
+        .context("herdr agent list has no agents")?;
+    let mut panes: Vec<HerdrPane> = agents
+        .iter()
+        .filter(|a| a["agent"] == "amp" && a["tokens"][AMP_THREAD_TOKEN] == thread)
+        // A pane without a workspace terminal cannot be focused: no match.
+        .filter(|a| a["terminal_id"].as_str().is_some_and(|t| !t.is_empty()))
+        .filter_map(|a| {
+            Some(HerdrPane {
+                pane_id: a["pane_id"].as_str()?.to_string(),
+                focused: a["focused"] == true,
+            })
+        })
+        .collect();
+    panes.sort_by(|a, b| b.focused.cmp(&a.focused).then(a.pane_id.cmp(&b.pane_id)));
+    Ok(panes)
+}
+
+pub fn herdr_amp_panes(bin: &Path, session: Option<&str>, thread: &str) -> Result<Vec<HerdrPane>> {
+    amp_panes_in(&herdr(bin, session, &["agent", "list"])?, thread)
+}
+
+/// Focuses one agent pane. It never creates a pane or sends input.
+pub fn herdr_focus_agent(bin: &Path, session: Option<&str>, pane: &str) -> Result<()> {
+    herdr(bin, session, &["agent", "focus", pane])
+        .map(|_| ())
+        .context("herdr agent focus failed")
+}
+
 /// Whether `cwd` is inside a Git checkout. Not a repository -> Ok(false); any other git
 /// failure is an error (fail safely).
 pub fn in_git_checkout(git: &Path, cwd: &str) -> Result<bool> {
@@ -403,5 +452,34 @@ mod tests {
             .to_string();
         assert!(err.contains("timed out"), "{err}");
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn amp_panes_match_the_exact_thread_and_put_the_focused_pane_first() {
+        let list = serde_json::json!({ "result": { "agents": [
+            { "pane_id": "w2:p9", "agent": "amp", "tokens": { "amp_thread": "T-a" }, "focused": false, "terminal_id": "t9" },
+            { "pane_id": "w1:p3", "agent": "amp", "tokens": { "amp_thread": "T-a" }, "focused": true, "terminal_id": "t3" },
+            { "pane_id": "w1:p1", "agent": "amp", "tokens": { "amp_thread": "T-a" }, "focused": false, "terminal_id": "t1" },
+            { "pane_id": "w1:p2", "agent": "pi", "tokens": { "amp_thread": "T-a" }, "focused": false },
+            { "pane_id": "w1:p4", "agent": "amp", "tokens": { "amp_thread": "T-ab" }, "focused": false },
+            { "pane_id": "w1:p5", "agent": "amp", "tokens": null, "focused": false },
+            { "agent": "amp", "tokens": { "amp_thread": "T-a" }, "focused": false },
+            { "pane_id": "w3:p1", "agent": "amp", "tokens": { "amp_thread": "T-a" }, "focused": true, "terminal_id": "" },
+            { "pane_id": "w3:p2", "agent": "amp", "tokens": { "amp_thread": "T-a" }, "focused": true, "terminal_id": null }
+        ] } })
+        .to_string();
+        let ids: Vec<String> = super::amp_panes_in(&list, "T-a")
+            .unwrap()
+            .into_iter()
+            .map(|p| p.pane_id)
+            .collect();
+        assert_eq!(ids, ["w1:p3", "w1:p1", "w2:p9"]);
+        assert!(
+            super::amp_panes_in(r#"{"result":{"agents":[]}}"#, "T-a")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(super::amp_panes_in("not json", "T-a").is_err());
+        assert!(super::amp_panes_in(r#"{"error":{}}"#, "T-a").is_err());
     }
 }

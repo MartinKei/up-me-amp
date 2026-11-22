@@ -9,7 +9,7 @@ cargo fmt -p up-me-amp -- --check
 cargo clippy --locked -p up-me-amp --all-targets -- -D warnings
 cargo clippy --locked -p up-me-amp --all-targets --features test-seam -- -D warnings
 cargo test --locked -p up-me-amp
-node --test app/web-tests/model.test.mjs app/web-tests/actions.test.mjs app/web-tests/graph-model.test.mjs app/web-tests/graph-lazy.test.mjs app/web-tests/graph-controller.test.mjs app/web-tests/graph-ui.test.mjs app/web-tests/ui-followup.test.mjs app/web-tests/terminal.test.mjs app/web-tests/table.test.mjs app/web-tests/table-ui.test.mjs app/web-tests/settings.test.mjs app/web-tests/focus.test.mjs app/web-tests/tab-shortcuts.test.mjs app/web-tests/page-keys.test.mjs
+node --test app/web-tests/model.test.mjs app/web-tests/actions.test.mjs app/web-tests/graph-model.test.mjs app/web-tests/graph-lazy.test.mjs app/web-tests/graph-controller.test.mjs app/web-tests/graph-ui.test.mjs app/web-tests/ui-followup.test.mjs app/web-tests/terminal.test.mjs app/web-tests/table.test.mjs app/web-tests/table-ui.test.mjs app/web-tests/settings.test.mjs app/web-tests/focus.test.mjs app/web-tests/tab-shortcuts.test.mjs app/web-tests/page-keys.test.mjs app/web-tests/herdr-find.test.mjs
 for f in app.js model.mjs menu.mjs settings.mjs graph.mjs graph-model.mjs graph-controller.mjs; do node --check "app/web/$f"; done
 cargo build --locked --release -p up-me-amp
 # A normal release binary must not contain the test seam.

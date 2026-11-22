@@ -163,7 +163,7 @@ export function folderName(cwd) {
  * The actions of a thread, each enabled or disabled with a reason. Archived threads are
  * never unarchived implicitly: Fork and Spawn stay disabled until the user unarchives.
  */
-export function menuItems(thread, { busy }) {
+export function menuItems(thread, { busy, herdr = false }) {
   const items = [
     { id: "open", label: "Open in Amp" },
     { id: "fork", label: "Fork…" },
@@ -171,6 +171,8 @@ export function menuItems(thread, { busy }) {
     { id: "archive", label: thread.archived ? "Unarchive" : "Archive" },
     { id: "terminal", label: "Open terminal" },
   ];
+  // Only with a verified live Herdr pane for exactly this thread (app checks it).
+  if (herdr) items.push({ id: "herdr", label: "Find in Herdr" });
   const reason = (id) => {
     if (busy) return "Another action is running";
     if ((id === "fork" || id === "spawn") && thread.archived) return "Unarchive the thread first";

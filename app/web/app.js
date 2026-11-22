@@ -5,7 +5,7 @@ import {
   ownedThreads, relativeTime, spawnMessage, terminalMessage, threadRows,
 } from "./model.mjs";
 import { createGraphController } from "./graph-controller.mjs";
-import { closeMenu, menuIsOpen, openMenu } from "./menu.mjs";
+import { appendMenuItem, closeMenu, menuIsOpen, openMenu } from "./menu.mjs";
 import {
   ACTIONS, formatShortcut, loadSettings, resetShortcut, resetShortcuts, resolveTheme, setShortcut,
   shortcutAction, shortcutFromEvent, tabShortcuts,
@@ -376,19 +376,37 @@ function showMenu(id, x, y, returnFocus) {
   if (!thread) return;
   state.selected = id;
   render();
-  openMenu({
+  const handle = openMenu({
     x, y,
     label: `Actions for ${thread.title || thread.id}`,
     items: menuItems(thread, { busy: state.busy }),
     onChoose: (action) => run(action, id),
     returnFocus: returnFocus?.isConnected ? returnFocus : document.querySelector(`#rows [data-thread-id="${CSS.escape(id)}"], #graph [data-thread-id="${CSS.escape(id)}"]`),
   });
+  // Find in Herdr appears only after the app verified a live pane for exactly this thread;
+  // appendMenuItem ignores the answer if this menu is no longer open.
+  invoke("herdr_match", { id })
+    .then((found) => {
+      if (found !== true) return;
+      const item = menuItems(thread, { busy: state.busy, herdr: true }).at(-1);
+      appendMenuItem(handle, item);
+    })
+    .catch(() => {});
 }
 
 /** Runs one thread action; the menu and the icon buttons share this path. */
 function run(action, id) {
   const thread = threadById(id);
   if (!thread) return;
+  if (action === "herdr") {
+    if (state.busy) return setStatus("Find in Herdr: Another action is running", true);
+    // The app checks the pane again before it focuses it.
+    busyCall("Find in Herdr", async () => {
+      const result = await invoke("find_in_herdr", { id });
+      setStatus(`Find in Herdr: focused pane ${result.pane_id}`);
+    });
+    return;
+  }
   const item = menuItems(thread, { busy: state.busy }).find((i) => i.id === action);
   if (!item?.enabled) {
     if (item) setStatus(`${item.label.replace("…", "")}: ${item.reason}`, true);

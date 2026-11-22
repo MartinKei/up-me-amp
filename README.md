@@ -209,6 +209,38 @@ rm ~/Library/LaunchAgents/dev.up-me-amp.desktop.plist
 To install a new version of the app: quit the app (menu bar item, then Quit up-me-amp), move
 `~/Applications/up-me-amp.app` to the Trash, and do step 3 of "Build and install" again.
 
+## Optional: Find in Herdr
+
+If you run Amp in [Herdr](https://herdr.dev/) panes, the thread menu (right-click a row or a
+graph card) can show **Find in Herdr**. It focuses the Herdr pane in which the Amp TUI shows
+this thread. It never creates a pane or a terminal, never sends keys or prompts, and never
+reads terminal text. **Open terminal** does not change.
+
+The item needs a small Amp plugin that you install yourself (opt-in). The plugin tells Herdr
+which thread the Amp TUI in its pane shows: it reports the active thread as a Herdr pane token
+that expires after 60 seconds unless the plugin refreshes it (each 20 seconds).
+
+1. Install the plugin for your user (in the source folder):
+   ```sh
+   mkdir -p ~/.config/amp/plugins
+   cp integrations/amp/up-me-amp-herdr.js ~/.config/amp/plugins/
+   ```
+2. Start Amp again in your Herdr panes. Do a check that Amp loads the plugin:
+   ```sh
+   amp plugins list
+   ```
+   The list must show `up-me-amp-herdr.js` as `active`.
+3. In up-me-amp, open the menu of a thread that an Amp pane shows. **Find in Herdr** appears
+   only when the Herdr server runs and is compatible, and a live Amp pane with a terminal
+   reports exactly this thread. A click checks this again, then focuses that pane. If more
+   than one pane shows the thread, the focused pane comes first, then the lowest pane ID.
+
+To remove it: delete `~/.config/amp/plugins/up-me-amp-herdr.js` and start Amp again.
+
+Limits: only the default Herdr session; only a local Amp TUI inside a Herdr pane; the plugin
+reports only the thread that the Amp TUI shows (its active thread). After Amp stops, the
+pane token expires within 60 seconds; Herdr also stops to list the pane as an Amp agent.
+
 ## Optional: a keyboard shortcut that also starts the app
 
 Cmd+Option+U shows the window only while up-me-amp runs: the app registers this key itself.

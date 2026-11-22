@@ -83,6 +83,14 @@ The cache is `~/Library/Application Support/up-me-amp/up-me-amp.db` (`UMA_DB` ov
   open, the first row gets the focus when the first rows arrive, unless you already used
   the window (Search, a button, a dialog, or Settings). A sync or a filter keeps the
   selection; when the selected thread is gone, the row at its position takes over.
+- **Find in Herdr** (opt-in, see the root README): the row and graph-card menu shows it only
+  when `herdr status server --json` reports `running` and `compatible`, and `herdr agent list`
+  has an `amp` agent with a non-empty `terminal_id` whose token `amp_thread` is exactly this
+  thread. The menu opens at once; the item is added when the check answers, and only to the
+  same open menu. A click checks again, then runs `herdr agent focus <pane>` (the focused
+  match first, then the lowest pane ID). The token comes from the opt-in Amp plugin
+  `integrations/amp/up-me-amp-herdr.js` (`amp.activeThread`, TTL 60 s, refresh 20 s, one
+  report at a time).
 - Keys: Tab reaches the row and its buttons; Up/Down move between rows; Page Up/Page Down
   go to the first/last visible row (in the graph: the first/last card); Enter (or a double
   click) opens the thread in Amp; Shift+F10 or the menu key opens the row menu. Text fields
@@ -144,6 +152,13 @@ The cache is `~/Library/Application Support/up-me-amp/up-me-amp.db` (`UMA_DB` ov
 - A LaunchAgent cannot run a binary inside `~/Documents`; install `uma` outside it.
 - Keyboard keys and the mouse wheel are unit-tested only; the live tests inject no keys and
   no mouse input. The live tests use AXPress, which runs the click handler of a button.
+- Find in Herdr, tested live: in an isolated Herdr 0.9.5 session, `pane report-metadata` with
+  `--token` and `--ttl-ms` is returned by `pane get`, `pane list`, and `agent list`, and it
+  expires after the TTL; `agent focus` focuses exactly the reported pane; the real
+  `amp plugins list` loads the plugin (isolated config, project plugin folder). Not tested
+  live: a real Amp TUI with the plugin (no real thread was opened), the presence of
+  `HERDR_PANE_ID` in the Amp plugin process, and the argument escaping of `amp.$` (tested with
+  a fake plugin API only). The operator saw Herdr list a live Amp pane as agent `amp`.
 - The native window background is dark. With the Light theme, the window can show dark for a
   moment before the page loads.
 - The LaunchAgent generator does not enable hooks (see Install).
@@ -188,6 +203,8 @@ It runs these stages:
 | Command | What it touches |
 |---|---|
 | `UMA_LIVE_GUI=1 bash tests/views-live.sh` | test window, no focus |
+| `bash tests/table-scroll-live.sh` | never-shown WKWebView, fixture data (table keyboard scrolling) |
+| `bash tests/herdr-menu-live.sh` | never-shown WKWebView, fixture data (Find in Herdr menu races) |
 | `UMA_LIVE_GUI=1 bash tests/ui-live.sh` | test window, no focus |
 | `UMA_LIVE_AMP=1 bash tests/amp-open-live.sh` | quits and opens the real Amp app (needs approval) |
 | `UMA_LIVE_AMP_WRITE=1 cargo test -p up-me-amp --test fork_spawn_live -- --ignored --nocapture` | creates disposable real Amp threads (needs approval; uses credits) |

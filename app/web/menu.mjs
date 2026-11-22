@@ -19,15 +19,17 @@ export function menuIsOpen() {
 
 /**
  * Opens the menu at the viewport point { x, y }. `onChoose(id)` runs for an enabled item.
- * `returnFocus` gets the focus back when the menu closes without a choice.
+ * `returnFocus` gets the focus back when the menu closes without a choice. Returns a
+ * handle for appendMenuItem.
  */
 export function openMenu({ x, y, label, items, onChoose, returnFocus }) {
   closeMenu({ restoreFocus: false });
+  items = [...items];
   const menu = document.createElement("div");
   menu.className = "menu";
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", label);
-  const entries = items.map((item) => {
+  const entry = (item) => {
     const entry = document.createElement("div");
     entry.className = "menu-item";
     entry.setAttribute("role", "menuitem");
@@ -47,7 +49,8 @@ export function openMenu({ x, y, label, items, onChoose, returnFocus }) {
     entry.addEventListener("click", () => choose(item));
     menu.append(entry);
     return entry;
-  });
+  };
+  const entries = items.map(entry);
 
   function choose(item) {
     if (!item.enabled) return;
@@ -75,12 +78,31 @@ export function openMenu({ x, y, label, items, onChoose, returnFocus }) {
     if (!menu.contains(e.target)) closeMenu({ restoreFocus: false });
   };
   document.addEventListener("pointerdown", onOutside, true);
-  current = { menu, returnFocus, onOutside };
-  document.body.append(menu);
   // Keep the whole menu inside the window.
-  const { innerWidth: w, innerHeight: h } = window;
-  const r = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(4, Math.min(x, w - r.width - 4))}px`;
-  menu.style.top = `${Math.max(4, Math.min(y, h - r.height - 4))}px`;
+  const place = () => {
+    const { innerWidth: w, innerHeight: h } = window;
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(4, Math.min(x, w - r.width - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(y, h - r.height - 4))}px`;
+  };
+  const add = (item) => {
+    items.push(item);
+    entries.push(entry(item));
+    place();
+  };
+  current = { menu, returnFocus, onOutside, add };
+  document.body.append(menu);
+  place();
   (entries.find((_, k) => items[k].enabled) ?? entries[0])?.focus();
+  return current;
+}
+
+/**
+ * Adds an item at the end of the menu that `handle` names, only while that same menu is
+ * open: a late answer never reaches a closed or a newer menu. The focus does not move.
+ */
+export function appendMenuItem(handle, item) {
+  if (current !== handle) return false;
+  handle.add(item);
+  return true;
 }
