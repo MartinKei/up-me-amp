@@ -1,6 +1,6 @@
 {
   "productName": "up-me-amp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "dev.up-me-amp.desktop",
   "build": { "frontendDist": "web" },
   "app": {

@@ -2,7 +2,9 @@
 // Run: node --test app/web-tests/model.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildTree, archivedThreads, threadUrl } from "../web/model.mjs";
+import {
+  buildTree, archivedThreads, archiveToast, prunePendingArchive, threadUrl, withPendingArchive,
+} from "../web/model.mjs";
 
 const t = (id, extra = {}) => ({ id, title: `Title ${id}`, archived: false, parent_id: null, updated_at: "2026-01-01T00:00:00.000Z", ...extra });
 
@@ -42,4 +44,24 @@ test("archive view lists only archived threads, newest first", () => {
 
 test("thread URL is exact", () => {
   assert.equal(threadUrl("T-00000000-0000-0000-0000-0000000000f1"), "https://ampcode.com/threads/T-00000000-0000-0000-0000-0000000000f1");
+});
+
+test("an archive result hides the thread before the sync writes it to the cache", () => {
+  const threads = [t("a"), t("b", { archived: true })];
+  const pending = new Map([["a", true], ["b", false]]);
+  const shown = withPendingArchive(threads, pending);
+  assert.deepEqual(shown.map((x) => x.archived), [true, false]);
+  assert.equal(threads[0].archived, false, "the cached threads stay unchanged");
+  assert.equal(withPendingArchive(threads, new Map()), threads);
+});
+
+test("a pending archive result goes when the cache agrees or the thread is gone", () => {
+  const pending = new Map([["a", true], ["b", true], ["gone", true]]);
+  const left = prunePendingArchive([t("a", { archived: true }), t("b")], pending);
+  assert.deepEqual([...left], [["b", true]]);
+});
+
+test("the archive toast names the thread and the view it went to", () => {
+  assert.equal(archiveToast(t("a"), true), "Archived “Title a”. It is now in the Archive view.");
+  assert.equal(archiveToast(t("a", { title: "" }), false), "Unarchived “a”. It is back in the Threads view.");
 });

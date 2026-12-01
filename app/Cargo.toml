@@ -1,6 +1,6 @@
 [package]
 name = "up-me-amp"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license.workspace = true
 
@@ -16,7 +16,7 @@ anyhow = "1.0.104"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-uma-core = { version = "0.1.0", path = "../crates/core" }
+uma-core = { version = "0.1.1", path = "../crates/core" }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }
 
 [features]

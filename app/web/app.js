@@ -1,8 +1,8 @@
 // Thread views: the Threads/Archive table, the graph, and the thread actions.
 // All thread data goes into the DOM through textContent only.
 import {
-  canSpawn, dotClass, fallbackSelection, folderName, forkMessage, initialFocusAllowed, initialOwner, keyAction, menuItems,
-  ownedThreads, relativeTime, spawnMessage, terminalMessage, threadRows,
+  archiveToast, canSpawn, dotClass, fallbackSelection, folderName, forkMessage, initialFocusAllowed, initialOwner, keyAction, menuItems,
+  ownedThreads, prunePendingArchive, relativeTime, spawnMessage, terminalMessage, threadRows, withPendingArchive,
 } from "./model.mjs";
 import { createGraphController } from "./graph-controller.mjs";
 import { appendMenuItem, closeMenu, menuIsOpen, openMenu } from "./menu.mjs";
@@ -26,6 +26,8 @@ function storedOwner() {
 const state = {
   view: "tree", snapshot: null, selected: null, query: "", busy: false, syncing: false,
   owner: initialOwner(storedOwner()), previousView: "tree", recording: null, initialFocusDone: false,
+  // Archive or Unarchive results (id -> archived) until a sync writes them to the cache.
+  pendingArchive: new Map(),
 };
 
 // ---- Settings (persisted per viewer) ----
@@ -73,7 +75,8 @@ function applyTheme() {
 function visibleSnapshot() {
   const snap = state.snapshot;
   if (!snap) return snap;
-  return { ...snap, threads: ownedThreads(snap.threads, state.owner, snap.me ?? null) };
+  const threads = withPendingArchive(snap.threads, state.pendingArchive);
+  return { ...snap, threads: ownedThreads(threads, state.owner, snap.me ?? null) };
 }
 
 // Graph tab: its renderer module is imported only on the first open of the tab.
@@ -92,6 +95,19 @@ function el(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+let toastTimer = null;
+
+/** Shows `text` in a toast at the bottom of the window for some seconds. */
+function showToast(text) {
+  const toast = $("toast");
+  toast.textContent = text;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.hidden = true;
+  }, 4000);
 }
 
 function setStatus(text, isError = false) {
@@ -304,6 +320,7 @@ function moveSelection(step) {
 async function refresh() {
   try {
     state.snapshot = await invoke("snapshot");
+    if (!state.snapshot.error) state.pendingArchive = prunePendingArchive(state.snapshot.threads, state.pendingArchive);
     if (state.owner === "mine" && !state.snapshot.error && !state.snapshot.me) {
       setStatus("Mine needs the current Amp user, which is unknown; showing nothing", true);
     }
@@ -394,14 +411,19 @@ function showMenu(id, x, y, returnFocus) {
     .catch(() => {});
 }
 
+/** The row or graph card of the selected thread in the current view, or null. */
+function selectedElement() {
+  if (!state.selected) return null;
+  const view = state.view === "graph" ? "#graph" : "#rows";
+  return document.querySelector(`${view} [data-thread-id="${CSS.escape(state.selected)}"]`);
+}
+
 /**
  * Opens the context menu of the selected thread below its row or graph card, as the
  * right-click does. The menu focuses its first item.
  */
 function showSelectedMenu() {
-  if (!state.selected) return;
-  const view = state.view === "graph" ? "#graph" : "#rows";
-  const anchor = document.querySelector(`${view} [data-thread-id="${CSS.escape(state.selected)}"]`);
+  const anchor = selectedElement();
   if (!anchor) return;
   const r = anchor.getBoundingClientRect();
   showMenu(state.selected, r.left + 24, r.bottom, anchor);
@@ -434,7 +456,15 @@ function run(action, id) {
     const archived = !thread.archived;
     busyCall(archived ? "Archive" : "Unarchive", async () => {
       await invoke("set_archived", { id, archived });
+      state.pendingArchive.set(id, archived);
       setStatus(`${archived ? "Archive" : "Unarchive"}: done`);
+      showToast(archiveToast(thread, archived));
+    }).then(() => {
+      // The row or card left the view: the focus goes to the selection, never to the page.
+      if (document.activeElement !== document.body) return;
+      const target = selectedElement();
+      if (target) target.focus();
+      else focusFirstVisible();
     });
   } else if (action === "terminal") {
     busyCall("Open terminal", async () => setStatus(terminalMessage(await invoke("open_terminal", { id }))));

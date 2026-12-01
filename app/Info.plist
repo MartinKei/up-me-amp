@@ -8,8 +8,8 @@
     <!-- Finder and Dock icon: Contents/Resources/up-me-amp.icns (source: app/icon/). -->
     <key>CFBundleIconFile</key><string>up-me-amp</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>0.1.1</string>
+    <key>CFBundleVersion</key><string>2</string>
     <key>NSHighResolutionCapable</key><true/>
     <!-- No App Nap: a hidden resident app must react to the hotkey at once. -->
     <key>NSAppSleepDisabled</key><true/>

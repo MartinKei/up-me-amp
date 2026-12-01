@@ -157,6 +157,31 @@ export function folderName(cwd) {
   return name || "—";
 }
 
+// ---- Archive results that the cache does not show yet ----
+
+/**
+ * The threads with the archive state that the app set (`pending`: id -> archived). The
+ * cache gets the new state only from the next sync; until then the views use `pending`.
+ */
+export function withPendingArchive(threads, pending) {
+  if (!pending.size) return threads;
+  return threads.map((t) => (pending.has(t.id) ? { ...t, archived: pending.get(t.id) } : t));
+}
+
+/** `pending` without the threads whose cached state now agrees, or that are gone. */
+export function prunePendingArchive(threads, pending) {
+  const byId = new Map(threads.map((t) => [t.id, t]));
+  return new Map([...pending].filter(([id, archived]) => byId.has(id) && byId.get(id).archived !== archived));
+}
+
+/** The toast text after a successful Archive or Unarchive. */
+export function archiveToast(thread, archived) {
+  const title = thread.title || thread.id;
+  return archived
+    ? `Archived “${title}”. It is now in the Archive view.`
+    : `Unarchived “${title}”. It is back in the Threads view.`;
+}
+
 // ---- Row actions (context menu and More button) ----
 
 /**

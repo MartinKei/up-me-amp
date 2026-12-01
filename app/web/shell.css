@@ -276,3 +276,19 @@ button.shortcut { font-variant-numeric: tabular-nums; min-width: 8rem; }
 button.shortcut[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 #settings-status { min-height: 1.2rem; color: var(--muted); font-size: 0.85em; }
 #settings-status.error { color: var(--state-error); }
+
+#toast {
+  position: fixed;
+  z-index: 20;
+  left: 50%;
+  bottom: 2.5rem;
+  transform: translateX(-50%);
+  max-width: calc(100% - 2rem);
+  padding: 0.5rem 0.9rem;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+#toast[hidden] { display: none; }
