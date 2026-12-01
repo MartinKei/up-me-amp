@@ -25,8 +25,8 @@ so they show your threads at once, without a call to Amp.
   and Open terminal (in the thread folder, with [herdr](https://herdr.dev/) worktrees when
   herdr runs).
 - **Mine or All.** Show only the threads that you created, or all synced threads.
-- **Keyboard.** All actions have keys. You can change the shortcuts in Settings. Cmd+Option+U
-  shows the window from any app.
+- **Keyboard.** All actions have keys. You can change the shortcuts in Settings. Ctrl+B opens
+  the context menu of the selected row or card. Cmd+Option+U shows the window from any app.
 - **Light, Dark, or System theme.**
 - **Command line.** `uma ls` and `uma get` read the cache in a few milliseconds. `uma sync`
   updates it with the threads that the signed-in `amp` CLI can see.

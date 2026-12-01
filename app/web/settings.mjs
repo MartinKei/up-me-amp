@@ -11,6 +11,7 @@ export const ACTIONS = [
   { id: "spawn", label: "Spawn" },
   { id: "archive", label: "Archive or Unarchive" },
   { id: "terminal", label: "Open terminal" },
+  { id: "menu", label: "Context menu" },
   { id: "search", label: "Search" },
   // In the order of the visible tabs.
   { id: "view-tree", label: "Show Threads" },
@@ -24,6 +25,7 @@ const DEFAULT_SHORTCUTS = {
   spawn: "Meta+Alt+KeyS",
   archive: "Meta+Alt+KeyA",
   terminal: "Meta+Alt+KeyT",
+  menu: "Ctrl+KeyB",
   search: "Meta+KeyF",
   // Plain function keys: the app window handles them in its DOM keydown only; they are
   // never registered as global shortcuts.

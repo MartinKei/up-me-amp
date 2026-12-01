@@ -15,7 +15,7 @@ test("defaults: System theme, Orb preferred, the suggested shortcuts", () => {
   assert.equal(d.executor, "orb");
   assert.deepEqual(d.shortcuts, {
     open: "Meta+Alt+KeyO", fork: "Meta+Alt+KeyF", spawn: "Meta+Alt+KeyS",
-    archive: "Meta+Alt+KeyA", terminal: "Meta+Alt+KeyT", search: "Meta+KeyF",
+    archive: "Meta+Alt+KeyA", terminal: "Meta+Alt+KeyT", menu: "Ctrl+KeyB", search: "Meta+KeyF",
     "view-tree": "F1", "view-graph": "F2", "view-archive": "F3",
   });
 });
@@ -130,4 +130,12 @@ test("the Settings page is reachable and labelled; the executor is only a prefer
   assert.match(app, /from "\.\/settings\.mjs"/);
   assert.match(app, /shortcutAction\(/);
   assert.match(app, /graph\.unmount\(\)/, "a theme change remounts the graph with the new tokens");
+});
+
+test("Ctrl+B opens the context menu, but not in a text field", () => {
+  const d = defaultSettings();
+  const e = ev("KeyB", { ctrlKey: true });
+  assert.equal(shortcutAction(e, d, "row"), "menu");
+  assert.equal(shortcutAction(e, d, "node"), "menu");
+  assert.equal(shortcutAction(e, d, "editable"), null);
 });

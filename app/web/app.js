@@ -394,6 +394,19 @@ function showMenu(id, x, y, returnFocus) {
     .catch(() => {});
 }
 
+/**
+ * Opens the context menu of the selected thread below its row or graph card, as the
+ * right-click does. The menu focuses its first item.
+ */
+function showSelectedMenu() {
+  if (!state.selected) return;
+  const view = state.view === "graph" ? "#graph" : "#rows";
+  const anchor = document.querySelector(`${view} [data-thread-id="${CSS.escape(state.selected)}"]`);
+  if (!anchor) return;
+  const r = anchor.getBoundingClientRect();
+  showMenu(state.selected, r.left + 24, r.bottom, anchor);
+}
+
 /** Runs one thread action; the menu and the icon buttons share this path. */
 function run(action, id) {
   const thread = threadById(id);
@@ -599,6 +612,10 @@ function wire() {
       $("search").select();
       return;
     }
+    if (configured === "menu") {
+      e.preventDefault();
+      return showSelectedMenu();
+    }
     if (configured) {
       e.preventDefault();
       if (state.selected) run(configured, state.selected);
@@ -613,10 +630,8 @@ function wire() {
     else if (action === "first-row") moveTo(0);
     else if (action === "last-row") moveTo(currentRows.length - 1);
     else if (action === "open" && state.selected) run("open", state.selected);
-    else if (action === "menu" && state.selected) {
-      const r = document.activeElement.getBoundingClientRect();
-      showMenu(state.selected, r.left + 24, r.bottom, document.activeElement);
-    } else if (action === "escape") {
+    else if (action === "menu") showSelectedMenu();
+    else if (action === "escape") {
       closeMenu();
     }
   });
